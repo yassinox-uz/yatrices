@@ -5,6 +5,38 @@ All notable changes to Yatrices are recorded in this file, with the most recent 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/). Whilst the version number begins with `0.`, any part of the library may still change between releases.
 
 
+## [Unreleased]
+
+`Vec` can now grow, be sliced, take a plain number in `+` and `-`, be built from any range, apply the usual maths functions element by element, and compute `softmax` without overflow. A new non-owning `VecView` gives windows onto a `Vec` or a `Matrix` row. Python catches up with C++. Code that worked with 0.0.6 still works.
+
+### Added
+
+**YatricesEngine (C++20)**
+- Growth: `capacity`, `reserve`, `resize`, `push_back`, `pop_back`, `append`, `clear`, `shrink_to_fit`, and the free function `concat`. `push_back` doubles the capacity when it is full (starting at 8).
+- Slices, as new vectors: `slice(first, last, step)`, `head`, `tail`, `reversed`, and `reverse` in place.
+- Scalar arithmetic: `v + k`, `k + v`, `v - k`, `k - v`, `v += k`, `v -= k`.
+- Constructors: from any pair of iterators (`Vec(first, last)`), `Vec::from_range` (a `std::vector`, a `std::list`, `std::views::iota`, ...), `zeros`, `full`, `arange`, and `random(n, seed, low, high)`; `to_std_vector` goes the other way.
+- `cast<U>()` converts between `Vec<float>` and `Vec<double>`.
+- Element-wise functions that run through the speed methods: `abs`, `sqrt`, `exp`, `log`, `square`, `pow`, `clip`, `sign`.
+- Numerically stable `logsumexp`, `softmax`, `log_softmax` and `sigmoid`, with defined answers for empty vectors, infinities and NaN.
+- `VecView<T>` and `VecView<const T>`: a pointer and a size that own nothing. `Vec::view()`, `Vec::view(first, last)` and `Matrix::row(i)` return one; a `Vec` converts to `VecView<const T>` on its own. Views have `sum`, `dot`, `norm2`, `fill`, `scale`, `assign`, `axpy`, `+=`, `-=`, `subview` and `to_vec`; overlapping views are handled.
+- `Matrix::col(j)`, a copy of column `j`.
+- `InvalidArgumentError`, for values an operation cannot use (a step of 0, `low > high`, a range end past the end).
+
+**yatricespy (Python)**
+- The `Vec` methods and functions that existed only in C++ are now bound: `argmin`, `argmax`, `prod`, `variance`, `stddev`, `normalise`, `normalised`, `count_nonzero`, `has_nan`, `distance`, `distance1`, `distance_inf`, `lerp`, `lincomb`, `cosine_similarity`, and `==` / `!=`.
+- The buffer protocol on `Vec`, `Vecf`, `Matrix`, `Matrixf` and the views: `np.asarray(v)` shares memory with `v` instead of copying it.
+- Slicing with Python's rules, for reading (`v[1:4]`, `v[::-1]`) and writing (`v[1:3] = 0`, `v[::2] = [1, 2, 3]`).
+- `astype("float32")` and `astype("float64")` (NumPy types and `float` work too).
+- Everything new in C++ listed above, except the growth methods (see Notes). `abs` and `pow` exist as `yt.abs` and `yt.pow` but stay out of `__all__`, so a star import never hides Python's own.
+- New classes `VecView` and `VecViewf`, returned by `Vec.view()` and `Matrix.row()`; they keep their owner alive.
+
+### Notes
+- Growing a `Vec` can move its numbers to new memory, which leaves every view, pointer and NumPy array onto the old memory dangling. In C++ this is your responsibility, as with `std::vector`; Python gets no growth methods so that `np.asarray(v)` and views always stay valid.
+- `exp`, `log`, `pow` and `sigmoid` call `std::exp` and friends, which compilers do not vectorise without fast-math. On 3 million doubles `yt.exp` is about 2 times slower than `np.exp`; `softmax` and `v + 1` are faster than their NumPy equivalents.
+- `random` gives the same numbers for the same seed with the same standard library; GCC, Clang and MSVC may give different ones.
+- Verified on Linux (g++ 13.3 with all five speed methods and `-Werror`, clang++, and g++ with AddressSanitizer and UBSan): 406 C++ checks and 76 Python tests pass.
+
 ## [0.0.6] - 2026-12-01
 
 Five speed methods for every `Vec` and `Matrix` loop, a filled-in C interface, and pybind11 on by default. The public C++ and Python APIs are unchanged: code that worked with 0.0.5 works with 0.0.6.

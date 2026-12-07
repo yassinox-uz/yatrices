@@ -1,9 +1,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
+#include <ranges>
 #include <limits>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "yatrices/yatrices.hpp"
 
@@ -298,6 +301,173 @@ void test_errors_messages() {
     CHECK_THROWS(Matrixd(huge, huge), AllocationSizeError);
 }
 
+
+template <typename T>
+void test_vec_growth_and_slices() {
+    using V = Vec<T>;
+
+    V v;
+    CHECK(v.capacity() == 0);
+    for (int k = 1; k <= 9; ++k) v.push_back(T(k));
+    CHECK(v.size() == 9 && v.capacity() == 16);
+    CHECK(v[0] == 1 && v[8] == 9);
+    v.pop_back();
+    CHECK(v.size() == 8 && v.capacity() == 16);
+    v.shrink_to_fit();
+    CHECK(v.capacity() == 8);
+    v.clear();
+    CHECK(v.empty() && v.capacity() == 8);
+    CHECK_THROWS(v.pop_back(), EmptyVectorError);
+
+    V w{1, 2};
+    w.resize(4, T(7));
+    CHECK((w == V{1, 2, 7, 7}));
+    w.resize(1);
+    CHECK((w == V{1}));
+    w.append(V{5, 6});
+    CHECK((w == V{1, 5, 6}));
+    w.append(w);
+    CHECK((w == V{1, 5, 6, 1, 5, 6}));
+    CHECK((concat(V{1}, V{2, 3}) == V{1, 2, 3}));
+
+    V copy_target(10);
+    const V small{4, 5};
+    copy_target = small;
+    CHECK(copy_target.size() == 2 && copy_target.capacity() == 10);
+
+    const V s{10, 11, 12, 13, 14, 15};
+    CHECK((s.slice(1, 4) == V{11, 12, 13}));
+    CHECK((s.slice(0, 6, 2) == V{10, 12, 14}));
+    CHECK((s.slice(1, 6, 2) == V{11, 13, 15}));
+    CHECK(s.slice(3, 3).empty());
+    CHECK_THROWS(s.slice(0, 7), InvalidArgumentError);
+    CHECK_THROWS(s.slice(4, 2), InvalidArgumentError);
+    CHECK_THROWS(s.slice(0, 3, 0), InvalidArgumentError);
+    CHECK((s.head(2) == V{10, 11}));
+    CHECK((s.tail(2) == V{14, 15}));
+    CHECK_THROWS(s.head(7), InvalidArgumentError);
+    CHECK((s.reversed() == V{15, 14, 13, 12, 11, 10}));
+    V r{1, 2, 3};
+    r.reverse();
+    CHECK((r == V{3, 2, 1}));
+}
+
+template <typename T>
+void test_vec_constructors_and_scalars() {
+    using V = Vec<T>;
+
+    const std::vector<int> ints{1, 2, 3};
+    CHECK((V::from_range(ints) == V{1, 2, 3}));
+    CHECK((V(ints.begin(), ints.end()) == V{1, 2, 3}));
+    std::istringstream in("4 5 6");
+    CHECK((V(std::istream_iterator<T>(in), std::istream_iterator<T>()) == V{4, 5, 6}));
+    CHECK((V::from_range(std::views::iota(0, 4)) == V{0, 1, 2, 3}));
+    CHECK((V{1, 2}.to_std_vector() == std::vector<T>{1, 2}));
+
+    CHECK((V::zeros(2) == V{0, 0}));
+    CHECK((V::full(3, T(2.5)) == V{2.5, 2.5, 2.5}));
+    CHECK((V::arange(0, 5) == V{0, 1, 2, 3, 4}));
+    CHECK((V::arange(1, 2, T(0.25)) == V{1, 1.25, 1.5, 1.75}));
+    CHECK((V::arange(5, 0, -2) == V{5, 3, 1}));
+    CHECK(V::arange(0, 5, -1).empty());
+    CHECK_THROWS(V::arange(0, 1, 0), InvalidArgumentError);
+
+    const V a = V::random(1000, 42);
+    const V b = V::random(1000, 42);
+    CHECK(a == b);
+    CHECK(a.min() >= 0 && a.max() < 1);
+    CHECK(!(a == V::random(1000, 43)));
+    CHECK_THROWS(V::random(3, 1, T(2), T(1)), InvalidArgumentError);
+
+    const V x{1, 2, 3};
+    CHECK((x + 1 == V{2, 3, 4}));
+    CHECK((1 + x == V{2, 3, 4}));
+    CHECK((x - 1 == V{0, 1, 2}));
+    CHECK((10 - x == V{9, 8, 7}));
+    CHECK((V{1, 2} + T(0.5) == V{1.5, 2.5}));
+    V y = x;
+    y += 2;
+    y -= 1;
+    CHECK((y == V{2, 3, 4}));
+
+    const Vec<float> as_float = Vec<double>{1.5, -2}.cast<float>();
+    CHECK((as_float == Vec<float>{1.5f, -2.0f}));
+    CHECK((Vec<float>{0.5f}.cast<double>() == Vec<double>{0.5}));
+}
+
+template <typename T>
+void test_vec_elementwise_and_softmax() {
+    using V = Vec<T>;
+    const T inf = std::numeric_limits<T>::infinity();
+
+    CHECK((abs(V{-1, 2, -3}) == V{1, 2, 3}));
+    CHECK((sqrt(V{4, 9}) == V{2, 3}));
+    CHECK((square(V{-2, 3}) == V{4, 9}));
+    CHECK((pow(V{2, 3}, 3) == V{8, 27}));
+    CHECK((clip(V{-5, 0.5, 5}, 0, 1) == V{0, 0.5, 1}));
+    CHECK((sign(V{-2, 0, 3}) == V{-1, 0, 1}));
+    CHECK(std::isnan(sign(V{std::numeric_limits<T>::quiet_NaN()})[0]));
+    CHECK_THROWS(clip(V{1}, 2, 1), InvalidArgumentError);
+    CHECK(allclose(log(exp(V{0, 1, 2})), V{0, 1, 2}));
+
+    CHECK(close(logsumexp(V{1000, 1000}), T(1000) + std::log(T(2))));
+    CHECK(logsumexp(V{}) == -inf);
+    CHECK(logsumexp(V{-inf, -inf}) == -inf);
+    CHECK(logsumexp(V{1, inf}) == inf);
+
+    const V p = softmax(V{1, 2, 3});
+    CHECK(close(p.sum(), T(1)));
+    CHECK(close(p[2] / p[1], std::exp(T(1))));
+    CHECK(allclose(softmax(V{1000, 1000}), V{0.5, 0.5}));
+    CHECK((softmax(V{inf, 1, inf}) == V{0.5, 0, 0.5}));
+    CHECK(softmax(V{}).empty());
+    CHECK(allclose(exp(log_softmax(V{1, 2, 3})), p));
+
+    const V s = sigmoid(V{-1000, 0, 1000});
+    CHECK(s.all_finite());
+    CHECK((s == V{0, 0.5, 1}));
+}
+
+template <typename T>
+void test_views() {
+    using V = Vec<T>;
+
+    V v{1, 2, 3, 4, 5};
+    VecView<T> mid = v.view(1, 4);
+    CHECK(mid.size() == 3 && mid[0] == 2);
+    mid[0] = 20;
+    CHECK(v[1] == 20);
+    mid.scale(2);
+    CHECK((v == V{1, 40, 6, 8, 5}));
+    CHECK_THROWS(v.view(2, 6), InvalidArgumentError);
+    CHECK_THROWS(mid.at(3), IndexError);
+    CHECK((mid.subview(1, 3).to_vec() == V{6, 8}));
+
+    const V& cv = v;
+    VecView<const T> all = cv.view();
+    CHECK(all.sum() == 60);
+    CHECK(close(V{3, 4}.view().norm2(), T(5)));
+
+    Matrix<T> A{{1, 2, 3}, {4, 5, 6}};
+    A.row(1).scale(10);
+    CHECK((A.row(1).to_vec() == V{40, 50, 60}));
+    A.row(0) += A.row(1);
+    CHECK((A.row(0).to_vec() == V{41, 52, 63}));
+    A.row(1).assign(V{7, 8, 9});
+    CHECK(A(1, 2) == 9);
+    CHECK((A.col(1) == V{52, 8}));
+    CHECK(A.row(0).dot(V{1, 0, 0}) == 41);
+    CHECK_THROWS(A.row(2), IndexError);
+    CHECK_THROWS(A.col(3), IndexError);
+    CHECK_THROWS(A.row(0).assign(V{1, 2}), SizeMismatchError);
+
+    V w{1, 2, 3, 4};
+    w.view(1, 4).axpy(1, w.view(0, 3));
+    CHECK((w == V{1, 3, 5, 7}));
+    w.view(0, 3).assign(w.view(1, 4));
+    CHECK((w == V{3, 5, 7, 7}));
+}
+
 }
 
 int main() {
@@ -311,6 +481,14 @@ int main() {
     test_matrix_transpose_and_diagonals<float>();
     test_matrix_rows_and_reductions<double>();
     test_matrix_rows_and_reductions<float>();
+    test_vec_growth_and_slices<double>();
+    test_vec_growth_and_slices<float>();
+    test_vec_constructors_and_scalars<double>();
+    test_vec_constructors_and_scalars<float>();
+    test_vec_elementwise_and_softmax<double>();
+    test_vec_elementwise_and_softmax<float>();
+    test_views<double>();
+    test_views<float>();
     test_printing();
     test_errors_messages();
 

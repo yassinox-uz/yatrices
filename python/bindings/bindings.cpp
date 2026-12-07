@@ -3,6 +3,7 @@
 #include <pybind11/stl.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 namespace py = pybind11;
 using yatrices::Matrix;
 using yatrices::Vec;
+using yatrices::VecView;
 
 namespace {
 
@@ -29,6 +31,7 @@ PyObject* E_ragged = nullptr;
 PyObject* E_empty_matrix = nullptr;
 PyObject* E_alloc = nullptr;
 PyObject* E_memory = nullptr;
+PyObject* E_invalid = nullptr;
 
 PyObject* make_error(py::module_& m, const char* name, const char* doc, PyObject* builtin) {
     const std::string qualified = std::string("yatricespy.") + name;
@@ -69,6 +72,10 @@ void bind_errors(py::module_& m) {
                          PyExc_ValueError);
     E_memory = make_error(m, "OutOfMemoryError", "The computer ran out of memory.",
                           PyExc_MemoryError);
+    E_invalid = make_error(m, "InvalidArgumentError",
+                           "An argument with a value the operation cannot use (a step of 0, "
+                           "bounds in the wrong order, a slice end past the end).",
+                           PyExc_ValueError);
 
     py::register_exception_translator([](std::exception_ptr p) {
         try {
@@ -95,6 +102,8 @@ void bind_errors(py::module_& m) {
             PyErr_SetString(E_alloc, e.what());
         } catch (const yatrices::OutOfMemoryError& e) {
             PyErr_SetString(E_memory, e.what());
+        } catch (const yatrices::InvalidArgumentError& e) {
+            PyErr_SetString(E_invalid, e.what());
         }
     });
 }
@@ -116,15 +125,135 @@ std::size_t python_index(py::ssize_t i, std::size_t size) {
     return static_cast<std::size_t>(j);
 }
 
+struct PySlice {
+    std::size_t start = 0;
+    std::size_t length = 0;
+    py::ssize_t step = 1;
+};
+
+PySlice resolve_slice(const py::slice& s, std::size_t size) {
+    py::ssize_t start = 0, stop = 0, step = 0, length = 0;
+    if (!s.compute(static_cast<py::ssize_t>(size), &start, &stop, &step, &length)) {
+        throw py::error_already_set();
+    }
+    return {static_cast<std::size_t>(start), static_cast<std::size_t>(length), step};
+}
+
+std::size_t slice_position(const PySlice& s, std::size_t k) {
+    return static_cast<std::size_t>(static_cast<py::ssize_t>(s.start) +
+                                    static_cast<py::ssize_t>(k) * s.step);
+}
+
 template <typename T>
-void bind_vec(py::module_& m, const char* name, const char* dtype) {
+Vec<T> get_slice(const Vec<T>& v, const py::slice& slice) {
+    const PySlice s = resolve_slice(slice, v.size());
+    if (s.length == 0) return Vec<T>();
+    if (s.step > 0) {
+        const std::size_t step = static_cast<std::size_t>(s.step);
+        return v.slice(s.start, s.start + (s.length - 1) * step + 1, step);
+    }
+    Vec<T> out(s.length, yatrices::uninitialised);
+    for (std::size_t k = 0; k < s.length; ++k) out[k] = v[slice_position(s, k)];
+    return out;
+}
+
+template <typename T>
+void set_slice(Vec<T>& v, const py::slice& slice, const T* values, std::size_t count,
+               bool broadcast) {
+    const PySlice s = resolve_slice(slice, v.size());
+    if (!broadcast && count != s.length) {
+        throw yatrices::SizeMismatchError("Vec[slice] = values", s.length, count);
+    }
+    std::vector<T> copy(values, values + (broadcast ? 1 : count));
+    for (std::size_t k = 0; k < s.length; ++k) {
+        v[slice_position(s, k)] = broadcast ? copy[0] : copy[k];
+    }
+}
+
+py::object to_dtype(py::handle dtype) {
+    std::string name;
+    if (py::isinstance<py::str>(dtype)) {
+        name = dtype.cast<std::string>();
+    } else if (dtype.is(py::reinterpret_borrow<py::object>(reinterpret_cast<PyObject*>(&PyFloat_Type)))) {
+        name = "float64";
+    } else if (py::hasattr(dtype, "__name__")) {
+        name = dtype.attr("__name__").cast<std::string>();
+    } else if (py::hasattr(dtype, "name")) {
+        name = dtype.attr("name").cast<std::string>();
+    }
+    if (name == "float64" || name == "f8" || name == "double") return py::str("float64");
+    if (name == "float32" || name == "f4" || name == "single") return py::str("float32");
+    PyErr_SetString(E_invalid, ("yatrices: astype: unknown dtype '" + py::str(dtype).cast<std::string>() +
+                                "'. Use \"float32\" or \"float64\".").c_str());
+    throw py::error_already_set();
+}
+
+template <typename E>
+py::buffer_info view_buffer(E* data, std::size_t n, bool readonly) {
+    using T = std::remove_const_t<E>;
+    return py::buffer_info(const_cast<T*>(data), sizeof(T), py::format_descriptor<T>::format(), 1,
+                           {static_cast<py::ssize_t>(n)},
+                           {static_cast<py::ssize_t>(sizeof(T))}, readonly);
+}
+
+template <typename T>
+void bind_view(py::module_& m, const char* name) {
+    using V = Vec<T>;
+    using W = VecView<T>;
+    const std::string cls_name = name;
+
+    py::class_<W>(m, name, py::buffer_protocol(),
+                  "A window onto numbers that live in a Vec or a Matrix row.\n\n"
+                  "It owns nothing: writing through it changes the original, and it keeps\n"
+                  "the original alive. Make an independent copy with to_vec().")
+        .def_buffer([](W& w) { return view_buffer(w.data(), w.size(), false); })
+        .def("size", &W::size, "Number of elements in the window.")
+        .def("empty", &W::empty, "True when the window has no elements.")
+        .def("__len__", &W::size)
+        .def("__getitem__",
+             [](const W& w, py::ssize_t i) { return w[python_index(i, w.size())]; })
+        .def("__setitem__",
+             [](const W& w, py::ssize_t i, T value) { w[python_index(i, w.size())] = value; })
+        .def("__iter__", [](const W& w) { return py::make_iterator(w.begin(), w.end()); },
+             py::keep_alive<0, 1>())
+        .def("tolist", [](const W& w) { return std::vector<T>(w.begin(), w.end()); },
+             "A plain Python list with the same values.")
+        .def("to_vec", &W::to_vec, "An independent copy, as a Vec.")
+        .def("__repr__", [cls_name](const W& w) {
+            return cls_name + "(" + yatrices::to_string(w.to_vec()) + ")";
+        })
+        .def("sum", &W::sum, "Sum of the elements in the window.")
+        .def("norm2", &W::norm2, "Euclidean length of the window.")
+        .def("dot", [](const W& a, const W& b) { return a.dot(b); }, py::arg("other"))
+        .def("dot", [](const W& a, const V& b) { return a.dot(b); }, py::arg("other"),
+             "Dot product with another view or a vector of the same size.")
+        .def("fill", &W::fill, py::arg("value"), "Set every element of the window to value.")
+        .def("scale", &W::scale, py::arg("alpha"), "Multiply every element of the window by alpha.")
+        .def("assign", [](const W& w, const W& src) { w.assign(src); }, py::arg("source"))
+        .def("assign", [](const W& w, const V& src) { w.assign(src); }, py::arg("source"),
+             "Copy the values of source into the window (sizes must match).")
+        .def("axpy", [](const W& w, T alpha, const W& x) { w.axpy(alpha, x); },
+             py::arg("alpha"), py::arg("x"))
+        .def("axpy", [](const W& w, T alpha, const V& x) { w.axpy(alpha, x); },
+             py::arg("alpha"), py::arg("x"), "window += alpha * x.")
+        .def("__iadd__", [](const W& w, const W& x) { w += x; return w; })
+        .def("__iadd__", [](const W& w, const V& x) { w += x; return w; })
+        .def("__isub__", [](const W& w, const W& x) { w -= x; return w; })
+        .def("__isub__", [](const W& w, const V& x) { w -= x; return w; });
+}
+
+template <typename T>
+void bind_vec(py::module_& m, const char* name, const char* dtype, const char* view_name) {
     using V = Vec<T>;
     const std::string cls_name = name;
 
-    py::class_<V>(m, name,
-                  "Fixed-size vector stored in the C++ engine.\n\n"
+    bind_view<T>(m, view_name);
+
+    py::class_<V>(m, name, py::buffer_protocol(),
+                  "Vector stored in the C++ engine.\n\n"
                   "Build one from a list (Vec([1, 2, 3])), a size (Vec(3) gives zeros),\n"
                   "or a size and a value (Vec(3, 7.0)).")
+        .def_buffer([](V& v) { return view_buffer(v.data(), v.size(), false); })
         .def(py::init<std::size_t>(), py::arg("n"), "n zeros.")
         .def(py::init<std::size_t, T>(), py::arg("n"), py::arg("value"), "n copies of value.")
         .def(py::init([](const std::vector<T>& values) {
@@ -139,8 +268,18 @@ void bind_vec(py::module_& m, const char* name, const char* dtype) {
         .def("__len__", &V::size)
         .def("__getitem__",
              [](const V& v, py::ssize_t i) { return v[python_index(i, v.size())]; })
+        .def("__getitem__", &get_slice<T>)
         .def("__setitem__",
              [](V& v, py::ssize_t i, T value) { v[python_index(i, v.size())] = value; })
+        .def("__setitem__", [](V& v, const py::slice& s, T value) {
+            set_slice(v, s, &value, 1, true);
+        })
+        .def("__setitem__", [](V& v, const py::slice& s, const V& values) {
+            set_slice(v, s, values.data(), values.size(), false);
+        })
+        .def("__setitem__", [](V& v, const py::slice& s, const std::vector<T>& values) {
+            set_slice(v, s, values.data(), values.size(), false);
+        })
         .def("__iter__",
              [](const V& v) { return py::make_iterator(v.begin(), v.end()); },
              py::keep_alive<0, 1>())
@@ -167,8 +306,62 @@ void bind_vec(py::module_& m, const char* name, const char* dtype) {
         .def("min", &V::min, "Smallest element. Raises EmptyVectorError if empty.")
         .def("max", &V::max, "Largest element. Raises EmptyVectorError if empty.")
         .def("all_finite", &V::all_finite, "False if any element is NaN or infinite.")
+        .def("argmin", &V::argmin, "Index of the smallest element (the first NaN wins).")
+        .def("argmax", &V::argmax, "Index of the largest element (the first NaN wins).")
+        .def("prod", &V::prod, "Product of the elements.")
+        .def("variance", &V::variance, py::arg("sample") = true,
+             "Variance. sample=True divides by n - 1, sample=False by n.")
+        .def("stddev", &V::stddev, py::arg("sample") = true, "Square root of variance().")
+        .def("normalise", &V::normalise, "Divide by norm2(), in place. Raises ZeroVectorError on zeros.")
+        .def("normalised", &V::normalised, "A copy with length 1. Raises ZeroVectorError on zeros.")
+        .def("count_nonzero", &V::count_nonzero, py::arg("tol") = T{0},
+             "How many elements have |x| > tol.")
+        .def("has_nan", &V::has_nan, "True if any element is NaN.")
+        .def("head", &V::head, py::arg("n"), "The first n elements, as a new vector.")
+        .def("tail", &V::tail, py::arg("n"), "The last n elements, as a new vector.")
+        .def("reversed", &V::reversed, "A new vector with the elements in reverse order.")
+        .def("reverse", &V::reverse, "Reverse the elements in place.")
+        .def("view", [](V& v) { return v.view(); }, py::keep_alive<0, 1>(),
+             "A view onto the whole vector: no copy, writes go to the vector.")
+        .def("view", [](V& v, std::size_t first, std::size_t last) { return v.view(first, last); },
+             py::arg("start"), py::arg("stop"), py::keep_alive<0, 1>(),
+             "A view onto elements start to stop - 1: no copy, writes go to the vector.")
+        .def("astype",
+             [](const V& v, py::handle dtype) -> py::object {
+                 if (to_dtype(dtype).cast<std::string>() == "float32") {
+                     return py::cast(v.template cast<float>());
+                 }
+                 return py::cast(v.template cast<double>());
+             },
+             py::arg("dtype"), "A copy converted to \"float32\" (Vecf) or \"float64\" (Vec).")
+
+        .def_static("zeros", &V::zeros, py::arg("n"), "n zeros.")
+        .def_static("ones", &V::ones, py::arg("n"), "n ones.")
+        .def_static("full", &V::full, py::arg("n"), py::arg("value"), "n copies of value.")
+        .def_static("unit", &V::unit, py::arg("n"), py::arg("k"),
+                    "n zeros with a 1 at index k.")
+        .def_static("linspace", &V::linspace, py::arg("a"), py::arg("b"), py::arg("n"),
+                    "n evenly spaced numbers from a to b, both included.")
+        .def_static("arange", [](T stop) { return V::arange(T{0}, stop, T{1}); }, py::arg("stop"))
+        .def_static("arange", &V::arange, py::arg("start"), py::arg("stop"),
+                    py::arg("step") = T{1},
+                    "start, start + step, ... up to but not including stop.")
+        .def_static("random", &V::random, py::arg("n"), py::arg("seed"), py::arg("low") = T{0},
+                    py::arg("high") = T{1},
+                    "n uniform random numbers in [low, high). The same seed gives the same numbers.")
 
         .def("__add__", [](const V& a, const V& b) { return a + b; }, py::is_operator())
+        .def("__add__", [](const V& a, T k) { return a + k; }, py::is_operator())
+        .def("__radd__", [](const V& a, T k) { return k + a; }, py::is_operator())
+        .def("__sub__", [](const V& a, T k) { return a - k; }, py::is_operator())
+        .def("__rsub__", [](const V& a, T k) { return k - a; }, py::is_operator())
+        .def("__iadd__", [](V& a, T k) -> V& { return a += k; }, py::is_operator())
+        .def("__isub__", [](V& a, T k) -> V& { return a -= k; }, py::is_operator())
+        .def("__eq__", [](const V& a, const V& b) { return a == b; }, py::is_operator())
+        .def("__ne__", [](const V& a, const V& b) { return !(a == b); }, py::is_operator())
+        .def("__abs__", [](const V& a) { return yatrices::abs(a); })
+        .def("__pow__", [](const V& a, T p) { return yatrices::pow(a, p); }, py::is_operator())
+
         .def("__sub__", [](const V& a, const V& b) { return a - b; }, py::is_operator())
         .def("__neg__", [](const V& a) { return -a; })
         .def("__pos__", [](const V& a) { return V(a); })
@@ -198,6 +391,40 @@ void bind_vec(py::module_& m, const char* name, const char* dtype) {
           py::arg("x"), py::arg("y"), py::arg("rtol") = yatrices::default_tolerance<T>(),
           py::arg("atol") = yatrices::default_tolerance<T>(),
           "True when every pair of elements is approximately equal.");
+
+    m.def("distance", &yatrices::distance<T>, py::arg("x"), py::arg("y"),
+          "Euclidean distance, the length of x - y.");
+    m.def("distance1", &yatrices::distance1<T>, py::arg("x"), py::arg("y"),
+          "Sum of |x[i] - y[i]|.");
+    m.def("distance_inf", &yatrices::distance_inf<T>, py::arg("x"), py::arg("y"),
+          "Largest |x[i] - y[i]|.");
+    m.def("cosine_similarity", &yatrices::cosine_similarity<T>, py::arg("u"), py::arg("v"),
+          "Cosine of the angle between u and v, from -1 to 1.");
+    m.def("lincomb", &yatrices::lincomb<T>, py::arg("alpha"), py::arg("u"), py::arg("beta"),
+          py::arg("v"), "alpha * u + beta * v, in one pass.");
+    m.def("lerp", &yatrices::lerp<T>, py::arg("u"), py::arg("v"), py::arg("t"),
+          "Linear interpolation: (1 - t) * u + t * v.");
+    m.def("concat", &yatrices::concat<T>, py::arg("a"), py::arg("b"),
+          "A new vector: the elements of a, then those of b.");
+
+    m.def("abs", &yatrices::abs<T>, py::arg("v"), "|v[i]| for every i.");
+    m.def("sqrt", &yatrices::sqrt<T>, py::arg("v"), "Square root of every element.");
+    m.def("exp", &yatrices::exp<T>, py::arg("v"), "e to the power of every element.");
+    m.def("log", &yatrices::log<T>, py::arg("v"), "Natural logarithm of every element.");
+    m.def("square", &yatrices::square<T>, py::arg("v"), "v[i] * v[i] for every i.");
+    m.def("pow", &yatrices::pow<T>, py::arg("v"), py::arg("p"), "v[i] to the power p.");
+    m.def("clip", &yatrices::clip<T>, py::arg("v"), py::arg("low"), py::arg("high"),
+          "Every element forced into [low, high].");
+    m.def("sign", &yatrices::sign<T>, py::arg("v"), "-1, 0 or 1 for every element (NaN stays NaN).");
+
+    m.def("logsumexp", &yatrices::logsumexp<T>, py::arg("v"),
+          "log(sum(exp(v))), computed without overflow.");
+    m.def("softmax", &yatrices::softmax<T>, py::arg("v"),
+          "exp(v) / sum(exp(v)): positive numbers that add up to 1, without overflow.");
+    m.def("log_softmax", &yatrices::log_softmax<T>, py::arg("v"),
+          "log(softmax(v)), computed as v - logsumexp(v).");
+    m.def("sigmoid", &yatrices::sigmoid<T>, py::arg("v"),
+          "1 / (1 + exp(-v[i])) for every i, without overflow.");
 }
 
 
@@ -261,7 +488,7 @@ void bind_matrix(py::module_& m, const char* name, const char* dtype) {
     using V = Vec<T>;
     const std::string cls_name = name;
 
-    py::class_<M>(m, name,
+    py::class_<M>(m, name, py::buffer_protocol(),
                   "Dense row-major matrix stored in the C++ engine.\n\n"
                   "Build one from a list of rows (Matrix([[1, 2], [3, 4]])), a shape\n"
                   "(Matrix(2, 3) gives zeros), or a shape and a value (Matrix(2, 3, 7.0)).")
@@ -272,6 +499,21 @@ void bind_matrix(py::module_& m, const char* name, const char* dtype) {
         .def(py::init(&matrix_from_rows<T>), py::arg("values"),
              "A copy of a list of rows. Every row must have the same length.")
 
+        .def_buffer([](M& A) {
+            return py::buffer_info(
+                A.data(), sizeof(T), py::format_descriptor<T>::format(), 2,
+                {static_cast<py::ssize_t>(A.rows()), static_cast<py::ssize_t>(A.cols())},
+                {static_cast<py::ssize_t>(A.cols() * sizeof(T)), static_cast<py::ssize_t>(sizeof(T))});
+        })
+        .def("row",
+             [](M& A, py::ssize_t i) { return A.row(python_axis_index(i, A.rows(), "Matrix.row", "row")); },
+             py::arg("i"), py::keep_alive<0, 1>(),
+             "A view onto row i: no copy, writes go to the matrix.")
+        .def("col",
+             [](const M& A, py::ssize_t j) {
+                 return A.col(python_axis_index(j, A.cols(), "Matrix.col", "column"));
+             },
+             py::arg("j"), "A copy of column j, as a vector.")
         .def("rows", &M::rows, "Number of rows.")
         .def("cols", &M::cols, "Number of columns.")
         .def_property_readonly("shape", [](const M& A) { return std::make_pair(A.rows(), A.cols()); },
@@ -396,8 +638,8 @@ PYBIND11_MODULE(_yatricespy, m) {
     m.doc() = "yatricespy: Python front end of YatricesEngine";
 
     bind_errors(m);
-    bind_vec<double>(m, "Vec", "float64");
-    bind_vec<float>(m, "Vecf", "float32");
+    bind_vec<double>(m, "Vec", "float64", "VecView");
+    bind_vec<float>(m, "Vecf", "float32", "VecViewf");
     bind_matrix<double>(m, "Matrix", "float64");
     bind_matrix<float>(m, "Matrixf", "float32");
 

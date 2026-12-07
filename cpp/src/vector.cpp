@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <new>
+#include <random>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -31,45 +33,69 @@ using detail::zip_kernel;
     throw SizeMismatchError(who, a, b);
 }
 
+void check_range(const char* who, std::size_t first, std::size_t last, std::size_t size) {
+    if (last > size) {
+        throw InvalidArgumentError(who, "the end " + std::to_string(last) +
+                                            " is past the end of a vector of size " +
+                                            std::to_string(size) + ".");
+    }
+    if (first > last) {
+        throw InvalidArgumentError(who, "the start " + std::to_string(first) +
+                                            " comes after the end " + std::to_string(last) +
+                                            ".");
+    }
+}
+
+template <typename A, typename B>
+bool overlaps(const A* a, std::size_t na, const B* b, std::size_t nb) noexcept {
+    if (na == 0 || nb == 0) return false;
+    const std::less<const void*> before;
+    return before(a, b + nb) && before(b, a + na);
+}
+
 }
 
 static_assert(Vec<double>::alignment == detail::kAlignment,
               "Vec::alignment and the allocator must agree");
 
 template <Scalar T>
-Vec<T>::Vec(std::size_t n) : data_(allocate<T>(n)), size_(n) {
+Vec<T>::Vec(std::size_t n) : data_(allocate<T>(n)), size_(n), capacity_(n) {
     if (n != 0) std::memset(data_, 0, n * sizeof(T));
 }
 
 template <Scalar T>
-Vec<T>::Vec(std::size_t n, T value) : data_(allocate<T>(n)), size_(n) {
+Vec<T>::Vec(std::size_t n, T value) : data_(allocate<T>(n)), size_(n), capacity_(n) {
     detail::fill_kernel(aligned(data_), n, value);
 }
 
 template <Scalar T>
-Vec<T>::Vec(std::size_t n, UninitialisedTag) : data_(allocate<T>(n)), size_(n) {}
+Vec<T>::Vec(std::size_t n, UninitialisedTag)
+    : data_(allocate<T>(n)), size_(n), capacity_(n) {}
 
 template <Scalar T>
 Vec<T>::Vec(std::initializer_list<T> xs)
-    : data_(allocate<T>(xs.size())), size_(xs.size()) {
+    : data_(allocate<T>(xs.size())), size_(xs.size()), capacity_(xs.size()) {
     std::copy(xs.begin(), xs.end(), data_);
 }
 
 template <Scalar T>
-Vec<T>::Vec(const Vec& other) : data_(allocate<T>(other.size_)), size_(other.size_) {
+Vec<T>::Vec(const Vec& other)
+    : data_(allocate<T>(other.size_)), size_(other.size_), capacity_(other.size_) {
     if (size_ != 0) std::memcpy(data_, other.data_, size_ * sizeof(T));
 }
 
 template <Scalar T>
 Vec<T>::Vec(Vec&& other) noexcept
     : data_(std::exchange(other.data_, nullptr)),
-      size_(std::exchange(other.size_, 0)) {}
+      size_(std::exchange(other.size_, 0)),
+      capacity_(std::exchange(other.capacity_, 0)) {}
 
 template <Scalar T>
 Vec<T>& Vec<T>::operator=(const Vec& other) {
     if (this == &other) return *this;
-    if (size_ == other.size_) {
-        if (size_ != 0) std::memcpy(data_, other.data_, size_ * sizeof(T));
+    if (capacity_ >= other.size_) {
+        if (other.size_ != 0) std::memcpy(data_, other.data_, other.size_ * sizeof(T));
+        size_ = other.size_;
     } else {
         Vec copy(other);
         swap(copy);
@@ -83,6 +109,7 @@ Vec<T>& Vec<T>::operator=(Vec&& other) noexcept {
         release(data_);
         data_ = std::exchange(other.data_, nullptr);
         size_ = std::exchange(other.size_, 0);
+        capacity_ = std::exchange(other.capacity_, 0);
     }
     return *this;
 }
@@ -96,6 +123,142 @@ template <Scalar T>
 void Vec<T>::swap(Vec& other) noexcept {
     std::swap(data_, other.data_);
     std::swap(size_, other.size_);
+    std::swap(capacity_, other.capacity_);
+}
+
+template <Scalar T>
+void Vec<T>::reallocate(std::size_t new_capacity) {
+    T* fresh = allocate<T>(new_capacity);
+    if (size_ != 0) std::memcpy(fresh, data_, size_ * sizeof(T));
+    release(data_);
+    data_ = fresh;
+    capacity_ = new_capacity;
+}
+
+template <Scalar T>
+void Vec<T>::reserve(std::size_t n) {
+    if (n > capacity_) reallocate(n);
+}
+
+template <Scalar T>
+void Vec<T>::resize(std::size_t n, T value) {
+    if (n > capacity_) reallocate(n);
+    if (n > size_) detail::fill_kernel(data_ + size_, n - size_, value);
+    size_ = n;
+}
+
+template <Scalar T>
+void Vec<T>::push_back(T value) {
+    if (size_ == capacity_) {
+        const std::size_t doubled = capacity_ == 0 ? 8 : 2 * capacity_;
+        reallocate(doubled);
+    }
+    data_[size_] = value;
+    ++size_;
+}
+
+template <Scalar T>
+void Vec<T>::pop_back() {
+    if (size_ == 0) throw EmptyVectorError("Vec::pop_back");
+    --size_;
+}
+
+template <Scalar T>
+void Vec<T>::append(const Vec& other) {
+    const std::size_t n = other.size_;
+    if (n == 0) return;
+    if (size_ + n > capacity_) reallocate(std::max(size_ + n, 2 * capacity_));
+    std::memcpy(data_ + size_, other.data_, n * sizeof(T));
+    size_ += n;
+}
+
+template <Scalar T>
+void Vec<T>::shrink_to_fit() {
+    if (capacity_ == size_) return;
+    if (size_ == 0) {
+        release(data_);
+        data_ = nullptr;
+        capacity_ = 0;
+        return;
+    }
+    reallocate(size_);
+}
+
+template <Scalar T>
+VecView<T> Vec<T>::view(std::size_t first, std::size_t last) {
+    check_range("Vec::view", first, last, size_);
+    return VecView<T>(data_ + first, last - first);
+}
+
+template <Scalar T>
+VecView<const T> Vec<T>::view(std::size_t first, std::size_t last) const {
+    check_range("Vec::view", first, last, size_);
+    return VecView<const T>(data_ + first, last - first);
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::slice(std::size_t first, std::size_t last, std::size_t step) const {
+    if (step == 0) throw InvalidArgumentError("Vec::slice", "the step must be at least 1.");
+    check_range("Vec::slice", first, last, size_);
+    const std::size_t count = (last - first + step - 1) / step;
+    Vec out(count, uninitialised);
+    T* o = out.data_;
+    const T* src = data_ + first;
+    detail::for_each_index(count, [o, src, step](std::size_t k) { o[k] = src[k * step]; });
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::head(std::size_t n) const {
+    if (n > size_) throw InvalidArgumentError("Vec::head", "asked for " + std::to_string(n) +
+                                                  " elements of a vector of size " +
+                                                  std::to_string(size_) + ".");
+    return slice(0, n);
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::tail(std::size_t n) const {
+    if (n > size_) throw InvalidArgumentError("Vec::tail", "asked for " + std::to_string(n) +
+                                                  " elements of a vector of size " +
+                                                  std::to_string(size_) + ".");
+    return slice(size_ - n, size_);
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::reversed() const {
+    Vec out(size_, uninitialised);
+    T* o = out.data_;
+    const T* src = data_;
+    const std::size_t n = size_;
+    detail::for_each_index(n, [o, src, n](std::size_t i) { o[i] = src[n - 1 - i]; });
+    return out;
+}
+
+template <Scalar T>
+void Vec<T>::reverse() noexcept {
+    std::reverse(data_, data_ + size_);
+}
+
+template <Scalar T>
+template <Scalar U>
+Vec<U> Vec<T>::cast() const {
+    Vec<U> out(size_, uninitialised);
+    U* o = out.data();
+    const T* src = data_;
+    detail::for_each_index(size_, [o, src](std::size_t i) { o[i] = static_cast<U>(src[i]); });
+    return out;
+}
+
+template <Scalar T>
+Vec<T>& Vec<T>::operator+=(T k) noexcept {
+    apply_kernel(aligned(data_), size_, [k](T p) { return p + k; });
+    return *this;
+}
+
+template <Scalar T>
+Vec<T>& Vec<T>::operator-=(T k) noexcept {
+    apply_kernel(aligned(data_), size_, [k](T p) { return p - k; });
+    return *this;
 }
 
 template <Scalar T>
@@ -280,6 +443,252 @@ Vec<T> operator/(const Vec<T>& a, non_deduced_t<T> alpha) {
 }
 
 template <Scalar T>
+Vec<T> operator+(const Vec<T>& a, non_deduced_t<T> k) {
+    Vec<T> out(a.size(), uninitialised);
+    map_kernel(aligned(out.data()), aligned(a.data()), a.size(), [k](T p) { return p + k; });
+    return out;
+}
+
+template <Scalar T>
+Vec<T> operator+(non_deduced_t<T> k, const Vec<T>& a) { return a + k; }
+
+template <Scalar T>
+Vec<T> operator-(const Vec<T>& a, non_deduced_t<T> k) {
+    Vec<T> out(a.size(), uninitialised);
+    map_kernel(aligned(out.data()), aligned(a.data()), a.size(), [k](T p) { return p - k; });
+    return out;
+}
+
+template <Scalar T>
+Vec<T> operator-(non_deduced_t<T> k, const Vec<T>& a) {
+    Vec<T> out(a.size(), uninitialised);
+    map_kernel(aligned(out.data()), aligned(a.data()), a.size(), [k](T p) { return k - p; });
+    return out;
+}
+
+template <Scalar T>
+Vec<T> concat(const Vec<T>& a, const Vec<T>& b) {
+    Vec<T> out(a.size() + b.size(), uninitialised);
+    if (!a.empty()) std::memcpy(out.data(), a.data(), a.size() * sizeof(T));
+    if (!b.empty()) std::memcpy(out.data() + a.size(), b.data(), b.size() * sizeof(T));
+    return out;
+}
+
+namespace {
+
+template <Scalar T, typename Op>
+Vec<T> map_new(const Vec<T>& v, Op op) {
+    Vec<T> out(v.size(), uninitialised);
+    map_kernel(aligned(out.data()), aligned(v.data()), v.size(), op);
+    return out;
+}
+
+}
+
+template <Scalar T>
+Vec<T> abs(const Vec<T>& v) { return map_new(v, [](T p) { return std::fabs(p); }); }
+
+template <Scalar T>
+Vec<T> sqrt(const Vec<T>& v) { return map_new(v, [](T p) { return std::sqrt(p); }); }
+
+template <Scalar T>
+Vec<T> exp(const Vec<T>& v) { return map_new(v, [](T p) { return std::exp(p); }); }
+
+template <Scalar T>
+Vec<T> log(const Vec<T>& v) { return map_new(v, [](T p) { return std::log(p); }); }
+
+template <Scalar T>
+Vec<T> square(const Vec<T>& v) { return map_new(v, [](T p) { return p * p; }); }
+
+template <Scalar T>
+Vec<T> pow(const Vec<T>& v, non_deduced_t<T> power) {
+    return map_new(v, [power](T p) { return std::pow(p, power); });
+}
+
+template <Scalar T>
+Vec<T> clip(const Vec<T>& v, non_deduced_t<T> low, non_deduced_t<T> high) {
+    if (!(low <= high)) {
+        throw InvalidArgumentError("clip", "the lower bound must not be above the upper bound.");
+    }
+    return map_new(v, [low, high](T p) { return p < low ? low : (high < p ? high : p); });
+}
+
+template <Scalar T>
+Vec<T> sign(const Vec<T>& v) {
+    return map_new(v, [](T p) {
+        if (p != p) return p;
+        return static_cast<T>((T{0} < p) - (p < T{0}));
+    });
+}
+
+template <Scalar T>
+T logsumexp(const Vec<T>& v) {
+    if (v.empty()) return -std::numeric_limits<T>::infinity();
+    if (v.has_nan()) return std::numeric_limits<T>::quiet_NaN();
+    const T m = v.max();
+    if (!std::isfinite(m)) return m;
+    const T s = sum_map_kernel(aligned(v.data()), v.size(), [m](T p) { return std::exp(p - m); });
+    return m + std::log(s);
+}
+
+template <Scalar T>
+Vec<T> softmax(const Vec<T>& v) {
+    Vec<T> out(v.size(), uninitialised);
+    if (v.empty()) return out;
+    if (v.has_nan()) {
+        out.fill(std::numeric_limits<T>::quiet_NaN());
+        return out;
+    }
+    const T m = v.max();
+    if (m == -std::numeric_limits<T>::infinity()) {
+        out.fill(std::numeric_limits<T>::quiet_NaN());
+        return out;
+    }
+    if (m == std::numeric_limits<T>::infinity()) {
+        const T* src = v.data();
+        const T winners = static_cast<T>(
+            detail::count_kernel(v.size(), [src, m](std::size_t i) { return src[i] == m; }));
+        map_kernel(aligned(out.data()), aligned(v.data()), v.size(),
+                   [m, winners](T p) { return p == m ? T{1} / winners : T{0}; });
+        return out;
+    }
+    map_kernel(aligned(out.data()), aligned(v.data()), v.size(), [m](T p) { return std::exp(p - m); });
+    const T s = out.sum();
+    out /= s;
+    return out;
+}
+
+template <Scalar T>
+Vec<T> log_softmax(const Vec<T>& v) {
+    const T lse = logsumexp(v);
+    return map_new(v, [lse](T p) { return p - lse; });
+}
+
+template <Scalar T>
+Vec<T> sigmoid(const Vec<T>& v) {
+    return map_new(v, [](T p) {
+        if (p >= T{0}) return T{1} / (T{1} + std::exp(-p));
+        const T e = std::exp(p);
+        return e / (T{1} + e);
+    });
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+E& VecView<E>::at(std::size_t i) const {
+    if (i >= size_) throw IndexError("VecView::at", i, size_);
+    return data_[i];
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+VecView<E> VecView<E>::subview(std::size_t first, std::size_t last) const {
+    check_range("VecView::subview", first, last, size_);
+    return VecView(data_ + first, last - first);
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+Vec<std::remove_const_t<E>> VecView<E>::to_vec() const {
+    Vec<value_type> out(size_, uninitialised);
+    if (size_ != 0) std::memcpy(out.data(), data_, size_ * sizeof(value_type));
+    return out;
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+std::remove_const_t<E> VecView<E>::sum() const noexcept {
+    if (size_ == 0) return value_type{0};
+    return sum_map_kernel(data_, size_, [](value_type v) { return v; });
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+std::remove_const_t<E> VecView<E>::dot(VecView<const value_type> other) const {
+    if (size_ != other.size()) throw_size_mismatch("VecView::dot", size_, other.size());
+    if (size_ == 0) return value_type{0};
+    const value_type* a = data_;
+    const value_type* b = other.data();
+    if (a == b) return sum_map_kernel(a, size_, [](value_type v) { return v * v; });
+    return detail::sum_index<value_type>(size_, [a, b](std::size_t i) { return a[i] * b[i]; });
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+std::remove_const_t<E> VecView<E>::norm2() const noexcept {
+    using T = value_type;
+    if (size_ == 0) return T{0};
+    const T sumsq = sum_map_kernel(data_, size_, [](T v) { return v * v; });
+    constexpr T lowest_safe = std::numeric_limits<T>::min() / std::numeric_limits<T>::epsilon();
+    if (std::isfinite(sumsq) && sumsq >= lowest_safe) return std::sqrt(sumsq);
+    const T m = detail::max_abs_kernel(data_, size_);
+    if (m == T{0} || !std::isfinite(m)) return m;
+    const T total = sum_map_kernel(data_, size_, [m](T v) {
+        const T r = v / m;
+        return r * r;
+    });
+    return m * std::sqrt(total);
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+void VecView<E>::fill(value_type value) const noexcept
+    requires(!is_const)
+{
+    detail::fill_kernel(data_, size_, value);
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+void VecView<E>::scale(value_type alpha) const noexcept
+    requires(!is_const)
+{
+    apply_kernel(data_, size_, [alpha](value_type p) { return p * alpha; });
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+void VecView<E>::assign(VecView<const value_type> source) const
+    requires(!is_const)
+{
+    if (size_ != source.size()) throw_size_mismatch("VecView::assign", size_, source.size());
+    if (size_ != 0) std::memmove(data_, source.data(), size_ * sizeof(value_type));
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+void VecView<E>::axpy(value_type alpha, VecView<const value_type> x) const
+    requires(!is_const)
+{
+    if (size_ != x.size()) throw_size_mismatch("VecView::axpy", size_, x.size());
+    if (size_ == 0) return;
+    if (overlaps(data_, size_, x.data(), x.size())) {
+        const Vec<value_type> copy = x.to_vec();
+        detail::axpy_kernel(data_, copy.data(), alpha, size_);
+        return;
+    }
+    detail::axpy_kernel(data_, x.data(), alpha, size_);
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+const VecView<E>& VecView<E>::operator+=(VecView<const value_type> other) const
+    requires(!is_const)
+{
+    axpy(value_type{1}, other);
+    return *this;
+}
+
+template <typename E>
+    requires Scalar<std::remove_const_t<E>>
+const VecView<E>& VecView<E>::operator-=(VecView<const value_type> other) const
+    requires(!is_const)
+{
+    axpy(value_type{-1}, other);
+    return *this;
+}
+
+template <Scalar T>
 Vec<T> hadamard(const Vec<T>& x, const Vec<T>& y) {
     if (x.size() != y.size()) throw_size_mismatch("hadamard", x.size(), y.size());
     Vec<T> out(x.size(), uninitialised);
@@ -355,8 +764,47 @@ std::ostream& operator<<(std::ostream& os, const Vec<T>& v) {
 }
 
 template <Scalar T>
+Vec<T> Vec<T>::zeros(std::size_t n) {
+    return Vec(n);
+}
+
+template <Scalar T>
 Vec<T> Vec<T>::ones(std::size_t n) {
     return Vec(n, T{1});
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::full(std::size_t n, T value) {
+    return Vec(n, value);
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::arange(T start, T stop, T step) {
+    if (!std::isfinite(start) || !std::isfinite(stop) || !std::isfinite(step)) {
+        throw InvalidArgumentError("Vec::arange", "start, stop and step must be finite numbers.");
+    }
+    if (step == T{0}) throw InvalidArgumentError("Vec::arange", "the step must not be 0.");
+    const T steps = std::ceil((stop - start) / step);
+    if (!(steps > T{0})) return Vec();
+    const std::size_t n = static_cast<std::size_t>(steps);
+    Vec out(n, uninitialised);
+    T* o = out.data_;
+    detail::for_each_index(n, [o, start, step](std::size_t k) {
+        o[k] = start + static_cast<T>(k) * step;
+    });
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Vec<T>::random(std::size_t n, std::uint64_t seed, T low, T high) {
+    if (!(low < high) || !std::isfinite(low) || !std::isfinite(high)) {
+        throw InvalidArgumentError("Vec::random", "need finite bounds with low < high.");
+    }
+    std::mt19937_64 engine(seed);
+    std::uniform_real_distribution<T> draw(low, high);
+    Vec out(n, uninitialised);
+    for (std::size_t i = 0; i < n; ++i) out.data_[i] = draw(engine);
+    return out;
 }
 
 template <Scalar T>
@@ -515,6 +963,14 @@ bool operator==(const Vec<T>& x, const Vec<T>& y) noexcept {
 
 template class Vec<float>;
 template class Vec<double>;
+template class VecView<float>;
+template class VecView<double>;
+template class VecView<const float>;
+template class VecView<const double>;
+template Vec<double> Vec<float>::cast<double>() const;
+template Vec<float>  Vec<float>::cast<float>() const;
+template Vec<float>  Vec<double>::cast<float>() const;
+template Vec<double> Vec<double>::cast<double>() const;
 template Vec<float> operator+<float>(const Vec<float>&, const Vec<float>&);
 template Vec<float> operator-<float>(const Vec<float>&, const Vec<float>&);
 template Vec<float> operator-<float>(const Vec<float>&);
@@ -556,5 +1012,28 @@ template double distance1<double>(const Vec<double>&, const Vec<double>&);
 template double distance_inf<double>(const Vec<double>&, const Vec<double>&);
 template double cosine_similarity<double>(const Vec<double>&, const Vec<double>&);
 template bool operator==<double>(const Vec<double>&, const Vec<double>&) noexcept;
+
+#define YATRICES_INSTANTIATE_NEW(T)                                         \
+    template Vec<T> operator+ <T>(const Vec<T>&, T);                         \
+    template Vec<T> operator+ <T>(T, const Vec<T>&);                         \
+    template Vec<T> operator- <T>(const Vec<T>&, T);                         \
+    template Vec<T> operator- <T>(T, const Vec<T>&);                         \
+    template Vec<T> concat<T>(const Vec<T>&, const Vec<T>&);                 \
+    template Vec<T> abs<T>(const Vec<T>&);                                   \
+    template Vec<T> sqrt<T>(const Vec<T>&);                                  \
+    template Vec<T> exp<T>(const Vec<T>&);                                   \
+    template Vec<T> log<T>(const Vec<T>&);                                   \
+    template Vec<T> square<T>(const Vec<T>&);                                \
+    template Vec<T> pow<T>(const Vec<T>&, T);                                \
+    template Vec<T> clip<T>(const Vec<T>&, T, T);                            \
+    template Vec<T> sign<T>(const Vec<T>&);                                  \
+    template T logsumexp<T>(const Vec<T>&);                                  \
+    template Vec<T> softmax<T>(const Vec<T>&);                               \
+    template Vec<T> log_softmax<T>(const Vec<T>&);                           \
+    template Vec<T> sigmoid<T>(const Vec<T>&);
+
+YATRICES_INSTANTIATE_NEW(float)
+YATRICES_INSTANTIATE_NEW(double)
+#undef YATRICES_INSTANTIATE_NEW
 
 }

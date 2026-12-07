@@ -77,6 +77,11 @@ public:
     explicit EmptyMatrixError(const char* where);
 };
 
+class InvalidArgumentError : public std::invalid_argument {
+public:
+    InvalidArgumentError(const char* where, const std::string& reason);
+};
+
 class AllocationSizeError : public std::length_error {
 public:
     AllocationSizeError(std::size_t count, std::size_t element_bytes);

@@ -78,6 +78,10 @@ public:
     [[nodiscard]] Vec<T> diagonal(std::ptrdiff_t k = 0) const;
     void set_diagonal(const Vec<T>& d, std::ptrdiff_t k = 0);
 
+    [[nodiscard]] VecView<T>       row(std::size_t i);
+    [[nodiscard]] VecView<const T> row(std::size_t i) const;
+    [[nodiscard]] Vec<T>           col(std::size_t j) const;
+
     void swap_rows(std::size_t i, std::size_t j) noexcept;
     void scale_row(std::size_t i, T alpha) noexcept;
     void add_row_multiple(std::size_t target, std::size_t source, T alpha) noexcept;

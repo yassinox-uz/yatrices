@@ -68,6 +68,28 @@ class _VecBase:
         """Largest element. Raises EmptyVectorError when the vector is empty."""
     def all_finite(self) -> bool:
         """False if any element is NaN or infinite, True otherwise."""
+    def argmin(self) -> int:
+        """Index of the smallest element; the first NaN wins. Example: Vec([3, -1, 4]).argmin() is 1. Raises EmptyVectorError when empty."""
+    def argmax(self) -> int:
+        """Index of the largest element; the first NaN wins. Example: Vec([3, -1, 4]).argmax() is 2. Raises EmptyVectorError when empty."""
+    def prod(self) -> float:
+        """Product of the elements. Example: Vec([2, 3, 4]).prod() is 24. The product of no elements is 1."""
+    def variance(self, sample: bool = True) -> float:
+        """Average squared distance to the mean. sample=True divides by n - 1 (like np.var(x, ddof=1)), sample=False divides by n (like np.var(x))."""
+    def stddev(self, sample: bool = True) -> float:
+        """Standard deviation, the square root of variance(sample)."""
+    def count_nonzero(self, tol: float = 0.0) -> int:
+        """How many elements have |x| > tol. Example: Vec([0, 1e-9, 2]).count_nonzero(tol=1e-6) is 1."""
+    def has_nan(self) -> bool:
+        """True if any element is NaN."""
+    def normalise(self) -> None:
+        """Divide every element by norm2(), in place, so the length becomes 1. Raises ZeroVectorError on a vector of zeros."""
+    def reverse(self) -> None:
+        """Reverse the order of the elements, in place."""
+    def __eq__(self, other: object) -> bool:
+        """True when both vectors have the same size and exactly the same elements. Unlike NumPy, the answer is one bool, not one per element. Use allclose for computed numbers."""
+    def __ne__(self, other: object) -> bool:
+        """The opposite of ==."""
 
 class Vec(_VecBase):
     """Fixed-size vector of float64 values (C++ Vec<double>), like NumPy's default array. Build one from a list, Vec([1, 2, 3]), from a size, Vec(3), or from a size and a value, Vec(3, 7.0). Cannot be mixed with Vecf."""
@@ -82,15 +104,87 @@ class Vec(_VecBase):
         """A copy of a list, or of any sequence of numbers (a 1-D NumPy array works too). Example: Vec([1, 2, 3])."""
     def copy(self) -> Vec:
         """An independent copy: changing one vector does not change the other."""
+    @overload
+    def __getitem__(self, i: int) -> float:
+        """v[i] reads element i. Negative indices count from the end."""
+    @overload
+    def __getitem__(self, s: slice) -> Vec:
+        """v[a:b:c] copies a slice into a new vector, with Python's rules: v[1:4], v[::2], v[::-1]."""
+    @overload
+    def __setitem__(self, i: int, value: float) -> None:
+        """v[i] = value writes element i."""
+    @overload
+    def __setitem__(self, s: slice, value: float | Vec | Iterable[float]) -> None:
+        """v[a:b] = 0 fills the slice; v[a:b] = values copies values in (same length as the slice, otherwise SizeMismatchError)."""
+    def normalised(self) -> Vec:
+        """A copy of the vector with length 1. Raises ZeroVectorError on a vector of zeros."""
+    def head(self, n: int) -> Vec:
+        """The first n elements, as a new vector. Raises InvalidArgumentError when n > size."""
+    def tail(self, n: int) -> Vec:
+        """The last n elements, as a new vector. Raises InvalidArgumentError when n > size."""
+    def reversed(self) -> Vec:
+        """A new vector with the elements in reverse order."""
+    @overload
+    def view(self) -> VecView:
+        """A view onto the whole vector: no copy is made, and writing through the view changes the vector."""
+    @overload
+    def view(self, start: int, stop: int) -> VecView:
+        """A view onto elements start to stop - 1: no copy is made, and writing through the view changes the vector."""
+    def astype(self, dtype: str | type) -> Vec | Vecf:
+        """A converted copy: "float32" (or np.float32) gives a Vecf, "float64" (or float, np.float64) gives a Vec."""
+    @staticmethod
+    def zeros(n: int) -> Vec:
+        """n zeros."""
+    @staticmethod
+    def ones(n: int) -> Vec:
+        """n ones."""
+    @staticmethod
+    def full(n: int, value: float) -> Vec:
+        """n copies of value."""
+    @staticmethod
+    def unit(n: int, k: int) -> Vec:
+        """n zeros with a 1 at index k (the k-th basis vector). Raises IndexError when k >= n."""
+    @staticmethod
+    def linspace(a: float, b: float, n: int) -> Vec:
+        """n evenly spaced numbers from a to b, both ends included. Like np.linspace(a, b, n)."""
+    @overload
+    @staticmethod
+    def arange(stop: float) -> Vec:
+        """0, 1, 2, ... up to but not including stop. Like np.arange(stop)."""
+    @overload
+    @staticmethod
+    def arange(start: float, stop: float, step: float = 1.0) -> Vec:
+        """start, start + step, ... up to but not including stop. Raises InvalidArgumentError when step is 0."""
+    @staticmethod
+    def random(n: int, seed: int, low: float = 0.0, high: float = 1.0) -> Vec:
+        """n uniform random numbers in [low, high). The same seed gives the same numbers on the same compiler."""
+    def __abs__(self) -> Vec:
+        """abs(v): the absolute value of every element."""
+    def __pow__(self, p: float) -> Vec:
+        """v ** p: every element to the power p."""
+    def __radd__(self, k: float) -> Vec:
+        """k + v: k added to every element."""
+    def __rsub__(self, k: float) -> Vec:
+        """k - v: every element subtracted from k."""
     def axpy(self, alpha: float, x: Vec) -> None:
         """In place: self += alpha * x (the BLAS name 'a x plus y'). Both vectors must have the same size, otherwise SizeMismatchError. Example: v = Vec([1, 1]); v.axpy(2, Vec([1, 2])) makes v equal to [3, 5]."""
     def dot(self, other: Vec) -> float:
         """Dot product: the sum of self[i] * other[i]. Example: Vec([1, 2, 3]).dot(Vec([4, 5, 6])) is 32. Raises SizeMismatchError when the sizes differ."""
     def __matmul__(self, other: Vec) -> float:
         """x @ y, the same as x.dot(y)."""
-    def __add__(self, other: Vec) -> Vec:
+    @overload
+    def __add__(self, other: Vec) -> Vec: ...
+    @overload
+    def __add__(self, other: float) -> Vec:
+        """v + k: k added to every element."""
+    def __add__(self, other: Vec | float) -> Vec:
         """x + y, element by element, as a new vector. Raises SizeMismatchError when the sizes differ."""
-    def __sub__(self, other: Vec) -> Vec:
+    @overload
+    def __sub__(self, other: Vec) -> Vec: ...
+    @overload
+    def __sub__(self, other: float) -> Vec:
+        """v - k: k subtracted from every element."""
+    def __sub__(self, other: Vec | float) -> Vec:
         """x - y, element by element, as a new vector. Raises SizeMismatchError when the sizes differ."""
     def __neg__(self) -> Vec:
         """-x, a new vector with every sign flipped."""
@@ -102,9 +196,9 @@ class Vec(_VecBase):
         """k * x, the same as x * k (so 2 * x works)."""
     def __truediv__(self, k: float) -> Vec:
         """x / k, a new vector with every element divided by the number k."""
-    def __iadd__(self, other: Vec) -> Vec:
+    def __iadd__(self, other: Vec | float) -> Vec:
         """x += y, in place. Keeps the same object and returns it."""
-    def __isub__(self, other: Vec) -> Vec:
+    def __isub__(self, other: Vec | float) -> Vec:
         """x -= y, in place. Keeps the same object and returns it."""
     def __imul__(self, k: float) -> Vec:
         """x *= k, in place. Keeps the same object and returns it."""
@@ -124,15 +218,87 @@ class Vecf(_VecBase):
         """A copy of a list, or of any sequence of numbers (a 1-D NumPy array works too). Example: Vec([1, 2, 3])."""
     def copy(self) -> Vecf:
         """An independent copy: changing one vector does not change the other."""
+    @overload
+    def __getitem__(self, i: int) -> float:
+        """v[i] reads element i. Negative indices count from the end."""
+    @overload
+    def __getitem__(self, s: slice) -> Vecf:
+        """v[a:b:c] copies a slice into a new vector, with Python's rules: v[1:4], v[::2], v[::-1]."""
+    @overload
+    def __setitem__(self, i: int, value: float) -> None:
+        """v[i] = value writes element i."""
+    @overload
+    def __setitem__(self, s: slice, value: float | Vecf | Iterable[float]) -> None:
+        """v[a:b] = 0 fills the slice; v[a:b] = values copies values in (same length as the slice, otherwise SizeMismatchError)."""
+    def normalised(self) -> Vecf:
+        """A copy of the vector with length 1. Raises ZeroVectorError on a vector of zeros."""
+    def head(self, n: int) -> Vecf:
+        """The first n elements, as a new vector. Raises InvalidArgumentError when n > size."""
+    def tail(self, n: int) -> Vecf:
+        """The last n elements, as a new vector. Raises InvalidArgumentError when n > size."""
+    def reversed(self) -> Vecf:
+        """A new vector with the elements in reverse order."""
+    @overload
+    def view(self) -> VecViewf:
+        """A view onto the whole vector: no copy is made, and writing through the view changes the vector."""
+    @overload
+    def view(self, start: int, stop: int) -> VecViewf:
+        """A view onto elements start to stop - 1: no copy is made, and writing through the view changes the vector."""
+    def astype(self, dtype: str | type) -> Vec | Vecf:
+        """A converted copy: "float32" (or np.float32) gives a Vecf, "float64" (or float, np.float64) gives a Vec."""
+    @staticmethod
+    def zeros(n: int) -> Vecf:
+        """n zeros."""
+    @staticmethod
+    def ones(n: int) -> Vecf:
+        """n ones."""
+    @staticmethod
+    def full(n: int, value: float) -> Vecf:
+        """n copies of value."""
+    @staticmethod
+    def unit(n: int, k: int) -> Vecf:
+        """n zeros with a 1 at index k (the k-th basis vector). Raises IndexError when k >= n."""
+    @staticmethod
+    def linspace(a: float, b: float, n: int) -> Vecf:
+        """n evenly spaced numbers from a to b, both ends included. Like np.linspace(a, b, n)."""
+    @overload
+    @staticmethod
+    def arange(stop: float) -> Vecf:
+        """0, 1, 2, ... up to but not including stop. Like np.arange(stop)."""
+    @overload
+    @staticmethod
+    def arange(start: float, stop: float, step: float = 1.0) -> Vecf:
+        """start, start + step, ... up to but not including stop. Raises InvalidArgumentError when step is 0."""
+    @staticmethod
+    def random(n: int, seed: int, low: float = 0.0, high: float = 1.0) -> Vecf:
+        """n uniform random numbers in [low, high). The same seed gives the same numbers on the same compiler."""
+    def __abs__(self) -> Vecf:
+        """abs(v): the absolute value of every element."""
+    def __pow__(self, p: float) -> Vecf:
+        """v ** p: every element to the power p."""
+    def __radd__(self, k: float) -> Vecf:
+        """k + v: k added to every element."""
+    def __rsub__(self, k: float) -> Vecf:
+        """k - v: every element subtracted from k."""
     def axpy(self, alpha: float, x: Vecf) -> None:
         """In place: self += alpha * x (the BLAS name 'a x plus y'). Both vectors must have the same size, otherwise SizeMismatchError. Example: v = Vec([1, 1]); v.axpy(2, Vec([1, 2])) makes v equal to [3, 5]."""
     def dot(self, other: Vecf) -> float:
         """Dot product: the sum of self[i] * other[i]. Example: Vec([1, 2, 3]).dot(Vec([4, 5, 6])) is 32. Raises SizeMismatchError when the sizes differ."""
     def __matmul__(self, other: Vecf) -> float:
         """x @ y, the same as x.dot(y)."""
-    def __add__(self, other: Vecf) -> Vecf:
+    @overload
+    def __add__(self, other: Vecf) -> Vecf: ...
+    @overload
+    def __add__(self, other: float) -> Vecf:
+        """v + k: k added to every element."""
+    def __add__(self, other: Vecf | float) -> Vecf:
         """x + y, element by element, as a new vector. Raises SizeMismatchError when the sizes differ."""
-    def __sub__(self, other: Vecf) -> Vecf:
+    @overload
+    def __sub__(self, other: Vecf) -> Vecf: ...
+    @overload
+    def __sub__(self, other: float) -> Vecf:
+        """v - k: k subtracted from every element."""
+    def __sub__(self, other: Vecf | float) -> Vecf:
         """x - y, element by element, as a new vector. Raises SizeMismatchError when the sizes differ."""
     def __neg__(self) -> Vecf:
         """-x, a new vector with every sign flipped."""
@@ -144,14 +310,88 @@ class Vecf(_VecBase):
         """k * x, the same as x * k (so 2 * x works)."""
     def __truediv__(self, k: float) -> Vecf:
         """x / k, a new vector with every element divided by the number k."""
-    def __iadd__(self, other: Vecf) -> Vecf:
+    def __iadd__(self, other: Vecf | float) -> Vecf:
         """x += y, in place. Keeps the same object and returns it."""
-    def __isub__(self, other: Vecf) -> Vecf:
+    def __isub__(self, other: Vecf | float) -> Vecf:
         """x -= y, in place. Keeps the same object and returns it."""
     def __imul__(self, k: float) -> Vecf:
         """x *= k, in place. Keeps the same object and returns it."""
     def __itruediv__(self, k: float) -> Vecf:
         """x /= k, in place. Keeps the same object and returns it."""
+
+class VecView:
+    """A window onto float64 numbers that live in a Vec or in a row of a matrix (C++ VecView). It owns nothing: writing through it changes the original, and it keeps the original alive. np.asarray(view) shares its memory too."""
+    def size(self) -> int:
+        """Number of elements in the window."""
+    def empty(self) -> bool:
+        """True when the window has no elements."""
+    def __len__(self) -> int:
+        """Same as size()."""
+    def __getitem__(self, i: int) -> float:
+        """w[i] reads element i of the window, which is element start + i of the original."""
+    def __setitem__(self, i: int, value: float) -> None:
+        """w[i] = value writes into the original."""
+    def __iter__(self) -> Iterator[float]:
+        """Loop over the window."""
+    def tolist(self) -> list[float]:
+        """Copy the window into a plain Python list."""
+    def to_vec(self) -> Vec:
+        """An independent copy of the window, as a Vec."""
+    def sum(self) -> float:
+        """Sum of the elements in the window."""
+    def norm2(self) -> float:
+        """Euclidean length of the window."""
+    def dot(self, other: VecView | Vec) -> float:
+        """Dot product with a view or a vector of the same size."""
+    def fill(self, value: float) -> None:
+        """Set every element of the window to value."""
+    def scale(self, alpha: float) -> None:
+        """Multiply every element of the window by alpha."""
+    def assign(self, source: VecView | Vec) -> None:
+        """Copy the values of source into the window. Sizes must match, otherwise SizeMismatchError. Overlapping windows are handled."""
+    def axpy(self, alpha: float, x: VecView | Vec) -> None:
+        """window += alpha * x, in place. Overlapping windows are handled."""
+    def __iadd__(self, other: VecView | Vec) -> VecView:
+        """w += x, element by element, written into the original."""
+    def __isub__(self, other: VecView | Vec) -> VecView:
+        """w -= x, element by element, written into the original."""
+
+class VecViewf:
+    """A window onto float32 numbers that live in a Vecf or in a row of a matrix (C++ VecView). It owns nothing: writing through it changes the original, and it keeps the original alive. np.asarray(view) shares its memory too."""
+    def size(self) -> int:
+        """Number of elements in the window."""
+    def empty(self) -> bool:
+        """True when the window has no elements."""
+    def __len__(self) -> int:
+        """Same as size()."""
+    def __getitem__(self, i: int) -> float:
+        """w[i] reads element i of the window, which is element start + i of the original."""
+    def __setitem__(self, i: int, value: float) -> None:
+        """w[i] = value writes into the original."""
+    def __iter__(self) -> Iterator[float]:
+        """Loop over the window."""
+    def tolist(self) -> list[float]:
+        """Copy the window into a plain Python list."""
+    def to_vec(self) -> Vecf:
+        """An independent copy of the window, as a Vecf."""
+    def sum(self) -> float:
+        """Sum of the elements in the window."""
+    def norm2(self) -> float:
+        """Euclidean length of the window."""
+    def dot(self, other: VecViewf | Vecf) -> float:
+        """Dot product with a view or a vector of the same size."""
+    def fill(self, value: float) -> None:
+        """Set every element of the window to value."""
+    def scale(self, alpha: float) -> None:
+        """Multiply every element of the window by alpha."""
+    def assign(self, source: VecViewf | Vecf) -> None:
+        """Copy the values of source into the window. Sizes must match, otherwise SizeMismatchError. Overlapping windows are handled."""
+    def axpy(self, alpha: float, x: VecViewf | Vecf) -> None:
+        """window += alpha * x, in place. Overlapping windows are handled."""
+    def __iadd__(self, other: VecViewf | Vecf) -> VecViewf:
+        """w += x, element by element, written into the original."""
+    def __isub__(self, other: VecViewf | Vecf) -> VecViewf:
+        """w -= x, element by element, written into the original."""
 
 class _MatrixBase:
     """Methods shared by Matrix (float64) and Matrixf (float32). Not meant to be used directly."""
@@ -225,6 +465,10 @@ class Matrix(_MatrixBase):
         """A copy of a list of rows (a 2-D NumPy array works too). Every row must have the same length, otherwise RaggedRowsError. Example: Matrix([[1, 2], [3, 4]])."""
     def copy(self) -> Matrix:
         """An independent copy: changing one matrix does not change the other."""
+    def row(self, i: int) -> VecView:
+        """A view onto row i: no copy is made, and writing through it changes the matrix. Negative i counts from the end."""
+    def col(self, j: int) -> Vec:
+        """A copy of column j, as a vector. It is a copy because the numbers of a column are not next to each other in memory."""
     def flatten(self) -> Vec:
         """Every element, row after row, as one vector. Example: [[1, 2], [3, 4]] becomes Vec([1, 2, 3, 4])."""
     def apply(self, f: Callable[[float], float]) -> Matrix:
@@ -282,6 +526,10 @@ class Matrixf(_MatrixBase):
         """A copy of a list of rows (a 2-D NumPy array works too). Every row must have the same length, otherwise RaggedRowsError. Example: Matrix([[1, 2], [3, 4]])."""
     def copy(self) -> Matrixf:
         """An independent copy: changing one matrix does not change the other."""
+    def row(self, i: int) -> VecViewf:
+        """A view onto row i: no copy is made, and writing through it changes the matrix. Negative i counts from the end."""
+    def col(self, j: int) -> Vecf:
+        """A copy of column j, as a vector. It is a copy because the numbers of a column are not next to each other in memory."""
     def flatten(self) -> Vecf:
         """Every element, row after row, as one vector. Example: [[1, 2], [3, 4]] becomes Vec([1, 2, 3, 4])."""
     def apply(self, f: Callable[[float], float]) -> Matrixf:
@@ -368,6 +616,120 @@ def centre_columns(A: Matrix) -> Vec:
 @overload
 def centre_columns(A: Matrixf) -> Vecf:
     """Make every column of A average 0, in place, by subtracting its mean. Returns the vector of column means. Example: the column [1, 2, 3] has mean 2 and becomes [-1, 0, 1]. First step of PCA."""
+@overload
+def distance(x: Vec, y: Vec) -> float:
+    """Euclidean distance between x and y, the length of x - y."""
+@overload
+def distance(x: Vecf, y: Vecf) -> float:
+    """Euclidean distance between x and y, the length of x - y."""
+@overload
+def distance1(x: Vec, y: Vec) -> float:
+    """Sum of |x[i] - y[i]| (the taxicab distance)."""
+@overload
+def distance1(x: Vecf, y: Vecf) -> float:
+    """Sum of |x[i] - y[i]| (the taxicab distance)."""
+@overload
+def distance_inf(x: Vec, y: Vec) -> float:
+    """Largest |x[i] - y[i]|."""
+@overload
+def distance_inf(x: Vecf, y: Vecf) -> float:
+    """Largest |x[i] - y[i]|."""
+@overload
+def cosine_similarity(u: Vec, v: Vec) -> float:
+    """Cosine of the angle between u and v, from -1 to 1. Raises ZeroVectorError if either is all zeros."""
+@overload
+def cosine_similarity(u: Vecf, v: Vecf) -> float:
+    """Cosine of the angle between u and v, from -1 to 1. Raises ZeroVectorError if either is all zeros."""
+@overload
+def lincomb(alpha: float, u: Vec, beta: float, v: Vec) -> Vec:
+    """alpha * u + beta * v, in one pass."""
+@overload
+def lincomb(alpha: float, u: Vecf, beta: float, v: Vecf) -> Vecf:
+    """alpha * u + beta * v, in one pass."""
+@overload
+def lerp(u: Vec, v: Vec, t: float) -> Vec:
+    """Linear interpolation (1 - t) * u + t * v: t = 0 gives u, t = 1 gives v."""
+@overload
+def lerp(u: Vecf, v: Vecf, t: float) -> Vecf:
+    """Linear interpolation (1 - t) * u + t * v: t = 0 gives u, t = 1 gives v."""
+@overload
+def concat(a: Vec, b: Vec) -> Vec:
+    """A new vector holding the elements of a, then those of b."""
+@overload
+def concat(a: Vecf, b: Vecf) -> Vecf:
+    """A new vector holding the elements of a, then those of b."""
+@overload
+def abs(v: Vec) -> Vec:
+    """|v[i]| for every i. Not in __all__, so it never hides Python's abs()."""
+@overload
+def abs(v: Vecf) -> Vecf:
+    """|v[i]| for every i. Not in __all__, so it never hides Python's abs()."""
+@overload
+def sqrt(v: Vec) -> Vec:
+    """Square root of every element (NaN for negatives)."""
+@overload
+def sqrt(v: Vecf) -> Vecf:
+    """Square root of every element (NaN for negatives)."""
+@overload
+def exp(v: Vec) -> Vec:
+    """e to the power of every element."""
+@overload
+def exp(v: Vecf) -> Vecf:
+    """e to the power of every element."""
+@overload
+def log(v: Vec) -> Vec:
+    """Natural logarithm of every element (-inf for 0, NaN for negatives)."""
+@overload
+def log(v: Vecf) -> Vecf:
+    """Natural logarithm of every element (-inf for 0, NaN for negatives)."""
+@overload
+def square(v: Vec) -> Vec:
+    """v[i] * v[i] for every i."""
+@overload
+def square(v: Vecf) -> Vecf:
+    """v[i] * v[i] for every i."""
+@overload
+def pow(v: Vec, p: float) -> Vec:
+    """v[i] to the power p for every i. Not in __all__, so it never hides Python's pow()."""
+@overload
+def pow(v: Vecf, p: float) -> Vecf:
+    """v[i] to the power p for every i. Not in __all__, so it never hides Python's pow()."""
+@overload
+def clip(v: Vec, low: float, high: float) -> Vec:
+    """Every element forced into [low, high]. Raises InvalidArgumentError when low > high."""
+@overload
+def clip(v: Vecf, low: float, high: float) -> Vecf:
+    """Every element forced into [low, high]. Raises InvalidArgumentError when low > high."""
+@overload
+def sign(v: Vec) -> Vec:
+    """-1, 0 or 1 for every element; NaN stays NaN."""
+@overload
+def sign(v: Vecf) -> Vecf:
+    """-1, 0 or 1 for every element; NaN stays NaN."""
+@overload
+def logsumexp(v: Vec) -> float:
+    """log(sum(exp(v))), computed as m + log(sum(exp(v - m))) with m = max(v), so it never overflows. -inf for an empty vector."""
+@overload
+def logsumexp(v: Vecf) -> float:
+    """log(sum(exp(v))), computed as m + log(sum(exp(v - m))) with m = max(v), so it never overflows. -inf for an empty vector."""
+@overload
+def softmax(v: Vec) -> Vec:
+    """exp(v[i]) / sum(exp(v)): positive numbers adding up to 1, computed without overflow."""
+@overload
+def softmax(v: Vecf) -> Vecf:
+    """exp(v[i]) / sum(exp(v)): positive numbers adding up to 1, computed without overflow."""
+@overload
+def log_softmax(v: Vec) -> Vec:
+    """log(softmax(v)), computed as v - logsumexp(v), which stays accurate for tiny probabilities."""
+@overload
+def log_softmax(v: Vecf) -> Vecf:
+    """log(softmax(v)), computed as v - logsumexp(v), which stays accurate for tiny probabilities."""
+@overload
+def sigmoid(v: Vec) -> Vec:
+    """1 / (1 + exp(-v[i])) for every i, computed without overflow for large negative v[i]."""
+@overload
+def sigmoid(v: Vecf) -> Vecf:
+    """1 / (1 + exp(-v[i])) for every i, computed without overflow for large negative v[i]."""
 def angle(x: Vec | Vecf, y: Vec | Vecf) -> float:
     """Angle between x and y in radians: arccos(x . y / (|x| |y|)). Example: angle(Vec([1, 0]), Vec([0, 1])) is pi / 2. Raises ZeroVectorError when a vector is all zeros."""
 def allclose(x: Vec | Vecf | Matrix | Matrixf, y: Vec | Vecf | Matrix | Matrixf, rtol: float = ..., atol: float = ...) -> bool:
@@ -399,3 +761,5 @@ class AllocationSizeError(YatricesError, ValueError):
     """A size so large that it cannot exist in memory (also a ValueError)."""
 class OutOfMemoryError(YatricesError, MemoryError):
     """The computer ran out of memory (also a MemoryError)."""
+class InvalidArgumentError(YatricesError, ValueError):
+    """An argument the operation cannot use: a step of 0, bounds in the wrong order (low > high), a slice or view end past the end of the vector."""

@@ -73,6 +73,9 @@ ZeroVectorError::ZeroVectorError(const char* where)
                             ": a vector of zeros has no direction, so the result is "
                             "undefined. Check the vector before calling this.") {}
 
+InvalidArgumentError::InvalidArgumentError(const char* where, const std::string& reason)
+    : std::invalid_argument(std::string("yatrices: ") + where + ": " + reason) {}
+
 ShapeMismatchError::ShapeMismatchError(const char* where, std::size_t left_rows,
                                        std::size_t left_cols, std::size_t right_rows,
                                        std::size_t right_cols, const char* rule)

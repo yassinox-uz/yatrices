@@ -154,6 +154,29 @@ void Matrix<T>::reshape(std::size_t m, std::size_t n) {
 }
 
 template <Scalar T>
+VecView<T> Matrix<T>::row(std::size_t i) {
+    if (i >= rows_) throw IndexError("Matrix::row", "row", i, rows_);
+    return VecView<T>(data_ + i * cols_, cols_);
+}
+
+template <Scalar T>
+VecView<const T> Matrix<T>::row(std::size_t i) const {
+    if (i >= rows_) throw IndexError("Matrix::row", "row", i, rows_);
+    return VecView<const T>(data_ + i * cols_, cols_);
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::col(std::size_t j) const {
+    if (j >= cols_) throw IndexError("Matrix::col", "column", j, cols_);
+    Vec<T> out(rows_, uninitialised);
+    T* o = out.data();
+    const T* src = data_ + j;
+    const std::size_t stride = cols_;
+    detail::for_each_index(rows_, [o, src, stride](std::size_t i) { o[i] = src[i * stride]; });
+    return out;
+}
+
+template <Scalar T>
 Vec<T> Matrix<T>::flatten() const {
     Vec<T> v(size(), uninitialised);
     if (size() != 0) std::memcpy(v.data(), data_, size() * sizeof(T));
