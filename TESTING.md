@@ -48,6 +48,19 @@ def test_norm2(V):
     assert V(v).norm2() == pytest.approx(np.linalg.norm(v))
 ```
 
+### Continuous integration
+
+Every push to `main`, `release/**` or `ci/**`, every tag `v*` and every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on GitHub Actions:
+
+| Job | What it checks |
+|---|---|
+| `C++ gcc/clang <method>` | the engine tests and the examples, for each of the five speed methods with g++ and clang++, with `-Werror` |
+| `C++ sanitizers` | the engine tests under AddressSanitizer and UBSan, with THREADS |
+| `C++ Windows (MSYS2 UCRT64)` | the engine tests with the same toolchain as a Windows MSYS2 setup |
+| `Python 3.10 / 3.13` | `pip install ".[test]"` then `pytest` |
+
+The badge at the top of the README shows the result for `main`. A run can also be started by hand from the Actions tab (`workflow_dispatch`).
+
 ### Windows notes
 
 - If the tests stop at once with exit code `0xc0000139`, Windows loaded a different `libstdc++-6.dll` from the one the program was built with (Git Bash puts `/mingw64/bin` before `C:\msys64\ucrt64\bin`). Put the compiler's `bin` folder first in `PATH`, then run the tests again.

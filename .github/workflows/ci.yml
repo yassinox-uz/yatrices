@@ -1,0 +1,112 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "release/**", "ci/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp-linux:
+    name: C++ ${{ matrix.compiler }} ${{ matrix.speed }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+        speed: [SCALAR, UNROLL, ACCUMULATORS, OMP_SIMD, THREADS]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select compiler
+        run: |
+          if [ "${{ matrix.compiler }}" = gcc ]; then
+            echo "CXX=g++" >> "$GITHUB_ENV"
+          else
+            echo "CXX=clang++" >> "$GITHUB_ENV"
+          fi
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DYATRICES_BUILD_PYTHON=OFF
+          -DYATRICES_SPEED=${{ matrix.speed }}
+          -DCMAKE_CXX_FLAGS="-Werror"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Run examples
+        run: |
+          ./build/cpp/examples/example_float_sum > /dev/null
+          ./build/cpp/examples/example_vector_ops > /dev/null
+          ./build/cpp/examples/example_matrix_ops > /dev/null
+          ./build/cpp/examples/example_matmul_bench 128
+
+  cpp-sanitizers:
+    name: C++ sanitizers (ASan + UBSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DYATRICES_BUILD_PYTHON=OFF
+          -DYATRICES_BUILD_EXAMPLES=OFF
+          -DYATRICES_SPEED=THREADS
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  cpp-windows:
+    name: C++ Windows (MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DYATRICES_BUILD_PYTHON=OFF -DCMAKE_CXX_FLAGS="-Werror"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install yatricespy with test extras
+        run: python -m pip install --verbose ".[test]"
+      - name: Check the compiled module is present
+        run: python -c "import yatricespy as yt; print(yt.__version__, yt.Matrix.identity(2))"
+      - name: Test
+        run: python -m pytest -v

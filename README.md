@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/yassinox12834/yatrices/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/yassinox12834/yatrices?color=0aa5a5"></a>
+  <a href="https://github.com/yassinox12834/yatrices/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/yassinox12834/yatrices/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-0b6e8a">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-14a86b">
   <img alt="status" src="https://img.shields.io/badge/status-early%20days-lightgrey">
