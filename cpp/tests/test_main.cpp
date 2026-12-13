@@ -468,6 +468,127 @@ void test_views() {
     CHECK((w == V{3, 5, 7, 7}));
 }
 
+template <typename T>
+void test_fixes_0_0_7() {
+    using V = Vec<T>;
+    using M = Matrix<T>;
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+
+    CHECK(std::isnan((V{1, nan, -3}).min()));
+    CHECK(std::isnan((V{nan, 1, -3}).max()));
+    CHECK(std::isnan((V{1, 2, nan}).max()));
+    CHECK((V{4, -2, 9, 0}).min() == T(-2) && (V{4, -2, 9, 0}).max() == T(9));
+    V big = V::arange(0, 1000);
+    big[617] = T(-5);
+    big[3] = T(5000);
+    CHECK(big.min() == T(-5) && big.max() == T(5000));
+    CHECK(std::isnan((M{{1, 2}, {nan, 4}}).min()));
+    CHECK((M{{1, 2}, {-8, 4}}).min() == T(-8));
+
+    V g;
+    for (std::size_t k = 1; k <= 100; ++k) g.resize(k, T(1));
+    CHECK(g.size() == 100 && g.capacity() >= 100 && g.capacity() <= 256);
+    CHECK(g.sum() == T(100));
+
+    CHECK_THROWS(V::arange(0, std::numeric_limits<T>::max(), T(1e-30)), AllocationSizeError);
+    CHECK_THROWS(V::random(3, 1, -std::numeric_limits<T>::max(), std::numeric_limits<T>::max()),
+                 InvalidArgumentError);
+
+    const std::vector<T> src{1, 2, 3, 4, 5};
+    const V from(src.begin(), src.end());
+    CHECK(from.size() == 5 && from.capacity() == 5 && from[4] == T(5));
+
+    V left{1, 2, 3};
+    V right{10, 20, 30};
+    const T* right_buffer = right.data();
+    V sum = left + std::move(right);
+    CHECK((sum == V{11, 22, 33}) && sum.data() == right_buffer);
+    V r1{1, 1};
+    V r2{2, 2};
+    CHECK(((std::move(r1) + std::move(r2)) == V{3, 3}));
+
+    CHECK((M{{1, 2}, {3, 4}} == M{{1, 2}, {3, 4}}));
+    CHECK((M{{1, 2}, {3, 4}} != M{{1, 2}, {3, 5}}));
+    CHECK((M(2, 3) != M(3, 2)));
+}
+
+template <typename T>
+void test_matrix_factories() {
+    using V = Vec<T>;
+    using M = Matrix<T>;
+    CHECK((M::identity(3) == M{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}));
+    CHECK(M::identity(0).empty());
+    CHECK((M::zeros(2, 2) == M{{0, 0}, {0, 0}}));
+    CHECK((M::ones(1, 3) == M{{1, 1, 1}}));
+    CHECK((M::full(2, 1, T(7)) == M{{7}, {7}}));
+    CHECK((M::diag(V{2, 3}) == M{{2, 0}, {0, 3}}));
+    const M R = M::random(4, 5, 42, T(-1), T(1));
+    CHECK(R.rows() == 4 && R.cols() == 5 && R.min() >= T(-1) && R.max() < T(1));
+    CHECK((R.flatten() == V::random(20, 42, T(-1), T(1))));
+    CHECK((M::random(4, 5, 42, T(-1), T(1)) == R));
+}
+
+template <typename T>
+void test_products() {
+    using V = Vec<T>;
+    using M = Matrix<T>;
+    const T tol = std::is_same_v<T, float> ? T(1e-4) : T(1e-12);
+
+    const M A{{1, 2, 3}, {4, 5, 6}};
+    const V x{1, 0, -1};
+    CHECK((matvec(A, x) == V{-2, -2}));
+    CHECK((A * x == V{-2, -2}));
+    CHECK((matvec_transposed(A, V{1, 1}) == V{5, 7, 9}));
+    CHECK_THROWS(matvec(A, V{1, 2}), ShapeMismatchError);
+    CHECK_THROWS(matvec_transposed(A, V{1, 2, 3}), ShapeMismatchError);
+    CHECK((matvec(M(2, 0), V{}) == V{0, 0}));
+    CHECK((matvec_transposed(M(0, 3), V{}) == V{0, 0, 0}));
+
+    V y{1, 1};
+    gemv(T(2), A, x, T(3), y);
+    CHECK((y == V{-1, -1}));
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+    V y_nan{nan, nan};
+    gemv(T(1), A, x, T(0), y_nan);
+    CHECK((y_nan == V{-2, -2}));
+    const M S{{2, 0}, {1, 1}};
+    V xy{1, 2};
+    gemv(T(1), S, xy, T(1), xy);
+    CHECK((xy == V{3, 5}));
+    CHECK_THROWS(gemv(T(1), A, x, T(0), xy = V{1, 2, 3}), SizeMismatchError);
+
+    const M B{{7, 8}, {9, 10}, {11, 12}};
+    CHECK((matmul(A, B) == M{{58, 64}, {139, 154}}));
+    CHECK((A * B == M{{58, 64}, {139, 154}}));
+    CHECK_THROWS(matmul(A, A), ShapeMismatchError);
+    CHECK((matmul(M(3, 0), M(0, 2)) == M::zeros(3, 2)));
+    CHECK(matmul(M(0, 4), M(4, 5)).rows() == 0);
+
+    const M P = M::random(37, 70, 1, T(-1), T(1));
+    const M Q = M::random(70, 301, 2, T(-1), T(1));
+    CHECK(allclose(matmul(P, Q), matmul_naive(P, Q), tol, tol));
+    const V v = V::random(70, 3);
+    CHECK(allclose(matvec(P, v), matmul_naive(P, M::random(70, 1, 3)).flatten(), tol, tol));
+    CHECK(allclose(matvec_transposed(P, V::random(37, 4)),
+                   matvec(P.transposed(), V::random(37, 4)), tol, tol));
+
+    CHECK((outer(V{1, 2}, V{3, 4, 5}) == M{{3, 4, 5}, {6, 8, 10}}));
+    CHECK(outer(V{}, V{1, 2}).rows() == 0);
+
+    const M G = gram(P);
+    CHECK(G.rows() == 70 && G.cols() == 70);
+    CHECK(allclose(G, matmul_naive(P.transposed(), P), tol, tol));
+    CHECK((G == G.transposed()));
+    CHECK((gram(M(0, 3)) == M::zeros(3, 3)));
+
+    const M F{{1, 1}, {1, 0}};
+    CHECK((matrix_power(F, 0) == M::identity(2)));
+    CHECK((matrix_power(F, 1) == F));
+    CHECK((matrix_power(F, 10) == M{{89, 55}, {55, 34}}));
+    CHECK((matrix_power(F, 13) == M{{377, 233}, {233, 144}}));
+    CHECK_THROWS(matrix_power(A, 2), NotSquareError);
+}
+
 }
 
 int main() {
@@ -489,6 +610,12 @@ int main() {
     test_vec_elementwise_and_softmax<float>();
     test_views<double>();
     test_views<float>();
+    test_fixes_0_0_7<double>();
+    test_fixes_0_0_7<float>();
+    test_matrix_factories<double>();
+    test_matrix_factories<float>();
+    test_products<double>();
+    test_products<float>();
     test_printing();
     test_errors_messages();
 

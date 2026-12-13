@@ -2,14 +2,19 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
 
+
+
 #include "yatrices/errors.hpp"
 #include "yatrices/matrix.hpp"
+#include "yatrices/products.hpp"
 #include "yatrices/vector.hpp"
 
 namespace py = pybind11;
@@ -607,10 +612,27 @@ void bind_matrix(py::module_& m, const char* name, const char* dtype) {
         .def("__mul__", [](const M& a, T k) { return a * k; }, py::is_operator())
         .def("__rmul__", [](const M& a, T k) { return k * a; }, py::is_operator())
         .def("__truediv__", [](const M& a, T k) { return a / k; }, py::is_operator())
+        .def("__matmul__", [](const M& a, const M& b) { return yatrices::matmul(a, b); },
+             py::is_operator())
+        .def("__matmul__", [](const M& a, const V& x) { return yatrices::matvec(a, x); },
+             py::is_operator())
+        .def("__eq__", [](const M& a, const M& b) { return a == b; }, py::is_operator())
+        .def("__ne__", [](const M& a, const M& b) { return a != b; }, py::is_operator())
         .def(py::self += py::self)
         .def(py::self -= py::self)
         .def(py::self *= T())
         .def(py::self /= T())
+
+        .def_static("zeros", &M::zeros, py::arg("rows"), py::arg("cols"), "rows x cols zeros.")
+        .def_static("ones", &M::ones, py::arg("rows"), py::arg("cols"), "rows x cols ones.")
+        .def_static("full", &M::full, py::arg("rows"), py::arg("cols"), py::arg("value"),
+                    "rows x cols copies of value.")
+        .def_static("identity", &M::identity, py::arg("n"), "The n x n identity matrix.")
+        .def_static("diag", &M::diag, py::arg("d"),
+                    "Square matrix with d on the main diagonal and zeros elsewhere.")
+        .def_static("random", &M::random, py::arg("rows"), py::arg("cols"), py::arg("seed"),
+                    py::arg("low") = T{0}, py::arg("high") = T{1},
+                    "Uniform numbers in [low, high), reproducible from seed.")
 
         .def_property_readonly_static("dtype", [dtype](py::object) { return std::string(dtype); })
         .def_property_readonly_static("alignment", [](py::object) { return M::alignment; })
@@ -619,6 +641,25 @@ void bind_matrix(py::module_& m, const char* name, const char* dtype) {
 
     m.def("hadamard", [](const M& A, const M& B) { return yatrices::hadamard(A, B); },
           py::arg("A"), py::arg("B"), "Element-wise product: A[i, j] * B[i, j].");
+    m.def("matvec", [](const M& A, const V& x) { return yatrices::matvec(A, x); },
+          py::arg("A"), py::arg("x"), "A @ x: one dot product per row of A.");
+    m.def("matvec_transposed",
+          [](const M& A, const V& x) { return yatrices::matvec_transposed(A, x); }, py::arg("A"),
+          py::arg("x"), "A.T @ x, without building A.T.");
+    m.def("gemv",
+          [](T alpha, const M& A, const V& x, T beta, V& y) { yatrices::gemv(alpha, A, x, beta, y); },
+          py::arg("alpha"), py::arg("A"), py::arg("x"), py::arg("beta"), py::arg("y"),
+          "y = alpha * A @ x + beta * y, in place.");
+    m.def("matmul", [](const M& A, const M& B) { return yatrices::matmul(A, B); }, py::arg("A"),
+          py::arg("B"), "A @ B, cache-blocked.");
+    m.def("matmul_naive", [](const M& A, const M& B) { return yatrices::matmul_naive(A, B); },
+          py::arg("A"), py::arg("B"), "A @ B with the textbook triple loop (for comparison).");
+    m.def("outer", [](const V& u, const V& v) { return yatrices::outer(u, v); }, py::arg("u"),
+          py::arg("v"), "The matrix u v^T, with entries u[i] * v[j].");
+    m.def("gram", [](const M& A) { return yatrices::gram(A); }, py::arg("A"),
+          "A.T @ A, computing only one triangle of the symmetric result.");
+    m.def("matrix_power", [](const M& A, unsigned k) { return yatrices::matrix_power(A, k); },
+          py::arg("A"), py::arg("k"), "A to the power k by repeated squaring. A must be square.");
     m.def("add_to_rows", [](M& A, const V& v) { yatrices::add_to_rows(A, v); }, py::arg("A"),
           py::arg("v"), "Add v to every row of A, in place.");
     m.def("subtract_from_rows", [](M& A, const V& v) { yatrices::subtract_from_rows(A, v); },
@@ -635,7 +676,7 @@ void bind_matrix(py::module_& m, const char* name, const char* dtype) {
 }
 
 PYBIND11_MODULE(_yatricespy, m) {
-    m.doc() = "yatricespy: Python front end of YatricesEngine";
+    m.doc() = "yatricespy : Python front end of YatricesEngine";
 
     bind_errors(m);
     bind_vec<double>(m, "Vec", "float64", "VecView");

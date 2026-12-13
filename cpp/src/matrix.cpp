@@ -144,6 +144,45 @@ void Matrix<T>::swap(Matrix& other) noexcept {
 }
 
 template <Scalar T>
+Matrix<T> Matrix<T>::zeros(std::size_t rows, std::size_t cols) {
+    return Matrix(rows, cols);
+}
+
+template <Scalar T>
+Matrix<T> Matrix<T>::ones(std::size_t rows, std::size_t cols) {
+    return Matrix(rows, cols, T{1});
+}
+
+template <Scalar T>
+Matrix<T> Matrix<T>::full(std::size_t rows, std::size_t cols, T value) {
+    return Matrix(rows, cols, value);
+}
+
+template <Scalar T>
+Matrix<T> Matrix<T>::identity(std::size_t n) {
+    Matrix I(n, n);
+    for (std::size_t k = 0; k < I.size(); k += n + 1) I.data_[k] = T{1};
+    return I;
+}
+
+template <Scalar T>
+Matrix<T> Matrix<T>::diag(const Vec<T>& d) {
+    const std::size_t n = d.size();
+    Matrix D(n, n);
+    for (std::size_t i = 0; i < n; ++i) D.data_[i * (n + 1)] = d[i];
+    return D;
+}
+
+template <Scalar T>
+Matrix<T> Matrix<T>::random(std::size_t rows, std::size_t cols, std::uint64_t seed, T low,
+                            T high) {
+    const Vec<T> v = Vec<T>::random(checked_count<T>(rows, cols), seed, low, high);
+    Matrix out(rows, cols, uninitialised);
+    if (out.size() != 0) std::memcpy(out.data_, v.data(), out.size() * sizeof(T));
+    return out;
+}
+
+template <Scalar T>
 void Matrix<T>::reshape(std::size_t m, std::size_t n) {
     if (checked_count<T>(m, n) != size()) {
         throw ShapeMismatchError("Matrix::reshape", rows_, cols_, m, n,
@@ -344,13 +383,13 @@ T Matrix<T>::mean() const {
 template <Scalar T>
 T Matrix<T>::min() const {
     if (size() == 0) throw EmptyMatrixError("Matrix::min");
-    return *std::min_element(data_, data_ + size());
+    return detail::min_kernel(aligned(data_), size());
 }
 
 template <Scalar T>
 T Matrix<T>::max() const {
     if (size() == 0) throw EmptyMatrixError("Matrix::max");
-    return *std::max_element(data_, data_ + size());
+    return detail::max_kernel(aligned(data_), size());
 }
 
 template <Scalar T>
@@ -469,6 +508,12 @@ Matrix<T> hadamard(const Matrix<T>& A, const Matrix<T>& B) {
 }
 
 template <Scalar T>
+bool operator==(const Matrix<T>& A, const Matrix<T>& B) noexcept {
+    if (A.rows() != B.rows() || A.cols() != B.cols()) return false;
+    return std::equal(A.begin(), A.end(), B.begin());
+}
+
+template <Scalar T>
 void add_to_rows(Matrix<T>& A, const Vec<T>& v) {
     if (v.size() != A.cols()) throw SizeMismatchError("add_to_rows", A.cols(), v.size());
     for_each_block(A.rows(), A.size(), [&](std::size_t lo, std::size_t hi) {
@@ -553,6 +598,7 @@ template class Matrix<double>;
     template Matrix<T> operator*<T>(T, const Matrix<T>&);                                     \
     template Matrix<T> operator/<T>(const Matrix<T>&, T);                                     \
     template Matrix<T> hadamard<T>(const Matrix<T>&, const Matrix<T>&);                       \
+    template bool operator== <T>(const Matrix<T>&, const Matrix<T>&) noexcept;                \
     template void add_to_rows<T>(Matrix<T>&, const Vec<T>&);                                  \
     template void subtract_from_rows<T>(Matrix<T>&, const Vec<T>&);                           \
     template Vec<T> centre_columns<T>(Matrix<T>&);                                            \

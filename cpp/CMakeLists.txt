@@ -2,6 +2,7 @@ add_library(YatricesEngine STATIC
     src/errors.cpp
     src/vector.cpp
     src/matrix.cpp
+    src/products.cpp
 )
 add_library(Yatrices::Engine ALIAS YatricesEngine)
 

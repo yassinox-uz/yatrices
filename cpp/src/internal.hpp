@@ -20,6 +20,9 @@
 #ifndef YATRICES_TILE
 #define YATRICES_TILE 32
 #endif
+#ifndef YATRICES_COL_TILE
+#define YATRICES_COL_TILE 256
+#endif
 
 #if !defined(YATRICES_SPEED) || (YATRICES_SPEED < 1) || (YATRICES_SPEED > 5)
 #error "yatrices: select one speed method: set YATRICES_SPEED to 1, 2, 3, 4 or 5 at the top of cpp/src/internal.hpp"
@@ -69,10 +72,12 @@ inline constexpr Speed kSpeed = static_cast<Speed>(YATRICES_SPEED);
 inline constexpr std::size_t kThreadMin = YATRICES_THREAD_MIN;
 inline constexpr unsigned kMaxThreads = YATRICES_MAX_THREADS;
 inline constexpr std::size_t kTile = YATRICES_TILE;
+inline constexpr std::size_t kColTile = YATRICES_COL_TILE;
 
 static_assert(kThreadMin >= 64, "YATRICES_THREAD_MIN is too small to be worth a thread");
 static_assert(kMaxThreads >= 1, "YATRICES_MAX_THREADS must be at least 1");
 static_assert(kTile >= 1, "YATRICES_TILE must be at least 1");
+static_assert(kColTile >= 1, "YATRICES_COL_TILE must be at least 1");
 
 constexpr const char* speed_name() noexcept {
     switch (kSpeed) {
@@ -329,6 +334,18 @@ template <typename T>
 T prod_kernel(const T* a, std::size_t n) noexcept {
     return reduce_index(n, T{1}, [a](std::size_t i) { return a[i]; },
                         [](T p, T q) { return p * q; });
+}
+
+template <typename T>
+T min_kernel(const T* a, std::size_t n) noexcept {
+    return reduce_index(n, a[0], [a](std::size_t i) { return a[i]; },
+                        [](T p, T q) { return (p != p || p <= q) ? p : q; });
+}
+
+template <typename T>
+T max_kernel(const T* a, std::size_t n) noexcept {
+    return reduce_index(n, a[0], [a](std::size_t i) { return a[i]; },
+                        [](T p, T q) { return (p != p || p >= q) ? p : q; });
 }
 
 template <typename T>

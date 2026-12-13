@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Yatrices VERSION 0.0.6 LANGUAGES CXX)
+project(Yatrices VERSION 0.0.7 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -13,7 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(YATRICES_BUILD_TESTS    "Build the C++ tests"                                ON)
 option(YATRICES_BUILD_EXAMPLES "Build the C++ examples"                             ON)
 option(YATRICES_BUILD_PYTHON   "Build the yatricespy module with pybind11"          ON)
-option(YATRICES_BUILD_CAPI     "Build the plain C interface (for C, ctypes, ...)"  OFF)
+option(YATRICES_BUILD_CAPI     "Build the plain C interface (for C, ctypes, ...)"  OFF) # Here is the C API
 
 set(YATRICES_SPEED "" CACHE STRING
     "Speed method: SCALAR, UNROLL, ACCUMULATORS, OMP_SIMD or THREADS (empty: the one chosen in cpp/src/internal.hpp)")

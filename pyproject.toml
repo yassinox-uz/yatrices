@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "yatricespy"
-version = "0.0.6"
+version = "0.0.7"
 description = "Linear algebra in C++ with a Python front end"
 requires-python = ">=3.10"
 dependencies = []

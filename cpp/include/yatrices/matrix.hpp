@@ -2,6 +2,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <iosfwd>
 #include <limits>
@@ -32,6 +33,14 @@ public:
     ~Matrix();
 
     void swap(Matrix& other) noexcept;
+
+    [[nodiscard]] static Matrix zeros(std::size_t rows, std::size_t cols);
+    [[nodiscard]] static Matrix ones(std::size_t rows, std::size_t cols);
+    [[nodiscard]] static Matrix full(std::size_t rows, std::size_t cols, T value);
+    [[nodiscard]] static Matrix identity(std::size_t n);
+    [[nodiscard]] static Matrix diag(const Vec<T>& d);
+    [[nodiscard]] static Matrix random(std::size_t rows, std::size_t cols, std::uint64_t seed,
+                                       T low = T{0}, T high = T{1});
 
     [[nodiscard]] std::size_t rows() const noexcept { return rows_; }
     [[nodiscard]] std::size_t cols() const noexcept { return cols_; }
@@ -112,6 +121,8 @@ template <Scalar T> [[nodiscard]] Matrix<T> operator*(non_deduced_t<T> alpha, co
 template <Scalar T> [[nodiscard]] Matrix<T> operator/(const Matrix<T>& a, non_deduced_t<T> alpha);
 
 template <Scalar T> [[nodiscard]] inline Matrix<T> operator+(Matrix<T>&& a, const Matrix<T>& b) { a += b;        return std::move(a); }
+template <Scalar T> [[nodiscard]] inline Matrix<T> operator+(const Matrix<T>& a, Matrix<T>&& b) { b += a;        return std::move(b); }
+template <Scalar T> [[nodiscard]] inline Matrix<T> operator+(Matrix<T>&& a, Matrix<T>&& b)      { a += b;        return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Matrix<T> operator-(Matrix<T>&& a, const Matrix<T>& b) { a -= b;        return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Matrix<T> operator-(Matrix<T>&& a)                     { a.scale(T{-1}); return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Matrix<T> operator*(Matrix<T>&& a, non_deduced_t<T> alpha) { a *= alpha; return std::move(a); }
@@ -120,6 +131,9 @@ template <Scalar T> [[nodiscard]] inline Matrix<T> operator/(Matrix<T>&& a, non_
 
 template <Scalar T>
 [[nodiscard]] Matrix<T> hadamard(const Matrix<T>& A, const Matrix<T>& B);
+
+template <Scalar T>
+[[nodiscard]] bool operator==(const Matrix<T>& A, const Matrix<T>& B) noexcept;
 
 template <Scalar T> void add_to_rows(Matrix<T>& A, const Vec<T>& v);
 template <Scalar T> void subtract_from_rows(Matrix<T>& A, const Vec<T>& v);

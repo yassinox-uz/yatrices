@@ -35,12 +35,20 @@ from ._yatricespy import (
     distance1,
     distance_inf,
     exp,
+    gemv,
+    gram,
     hadamard,
     lerp,
     lincomb,
     log,
     log_softmax,
     logsumexp,
+    matmul,
+    matmul_naive,
+    matrix_power,
+    matvec,
+    matvec_transposed,
+    outer,
     pow,
     project,
     sigmoid,
@@ -67,10 +75,8 @@ from ._yatricespy import (
 Vecd = Vec
 Matrixd = Matrix
 
-__version__ = "0.0.6"
+__version__ = "0.0.7"
 
-# abs and pow are left out of __all__ on purpose: "from yatricespy import *"
-# would otherwise hide Python's own abs() and pow(). Use yt.abs and yt.pow.
 __all__ = [
     "Vec", "Vecd", "Vecf", "VecView", "VecViewf", "Matrix", "Matrixd", "Matrixf",
     "allclose", "angle", "approx_equal", "cross", "hadamard", "project",
@@ -78,6 +84,8 @@ __all__ = [
     "concat", "sqrt", "exp", "log", "square", "clip", "sign",
     "logsumexp", "softmax", "log_softmax", "sigmoid",
     "add_to_rows", "subtract_from_rows", "centre_columns",
+    "matvec", "matvec_transposed", "gemv", "matmul", "matmul_naive", "outer", "gram",
+    "matrix_power",
     "YatricesError", "SizeMismatchError", "EmptyVectorError",
     "WrongSizeError", "ZeroVectorError", "ShapeMismatchError", "NotSquareError",
     "RaggedRowsError", "EmptyMatrixError", "AllocationSizeError", "OutOfMemoryError",

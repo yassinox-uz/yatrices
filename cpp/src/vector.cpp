@@ -136,23 +136,25 @@ void Vec<T>::reallocate(std::size_t new_capacity) {
 }
 
 template <Scalar T>
+std::size_t Vec<T>::grown_capacity(std::size_t needed) const noexcept {
+    return std::max({needed, 2 * capacity_, std::size_t{8}});
+}
+
+template <Scalar T>
 void Vec<T>::reserve(std::size_t n) {
     if (n > capacity_) reallocate(n);
 }
 
 template <Scalar T>
 void Vec<T>::resize(std::size_t n, T value) {
-    if (n > capacity_) reallocate(n);
+    if (n > capacity_) reallocate(grown_capacity(n));
     if (n > size_) detail::fill_kernel(data_ + size_, n - size_, value);
     size_ = n;
 }
 
 template <Scalar T>
 void Vec<T>::push_back(T value) {
-    if (size_ == capacity_) {
-        const std::size_t doubled = capacity_ == 0 ? 8 : 2 * capacity_;
-        reallocate(doubled);
-    }
+    if (size_ == capacity_) reallocate(grown_capacity(size_ + 1));
     data_[size_] = value;
     ++size_;
 }
@@ -167,7 +169,7 @@ template <Scalar T>
 void Vec<T>::append(const Vec& other) {
     const std::size_t n = other.size_;
     if (n == 0) return;
-    if (size_ + n > capacity_) reallocate(std::max(size_ + n, 2 * capacity_));
+    if (size_ + n > capacity_) reallocate(grown_capacity(size_ + n));
     std::memcpy(data_ + size_, other.data_, n * sizeof(T));
     size_ += n;
 }
@@ -379,13 +381,13 @@ T Vec<T>::mean() const {
 template <Scalar T>
 T Vec<T>::min() const {
     if (size_ == 0) throw EmptyVectorError("Vec::min");
-    return *std::min_element(data_, data_ + size_);
+    return detail::min_kernel(aligned(data_), size_);
 }
 
 template <Scalar T>
 T Vec<T>::max() const {
     if (size_ == 0) throw EmptyVectorError("Vec::max");
-    return *std::max_element(data_, data_ + size_);
+    return detail::max_kernel(aligned(data_), size_);
 }
 
 template <Scalar T>
@@ -786,6 +788,9 @@ Vec<T> Vec<T>::arange(T start, T stop, T step) {
     if (step == T{0}) throw InvalidArgumentError("Vec::arange", "the step must not be 0.");
     const T steps = std::ceil((stop - start) / step);
     if (!(steps > T{0})) return Vec();
+    if (!(steps < static_cast<T>(std::numeric_limits<std::size_t>::max() / sizeof(T)))) {
+        throw AllocationSizeError(std::numeric_limits<std::size_t>::max(), sizeof(T));
+    }
     const std::size_t n = static_cast<std::size_t>(steps);
     Vec out(n, uninitialised);
     T* o = out.data_;
@@ -797,8 +802,10 @@ Vec<T> Vec<T>::arange(T start, T stop, T step) {
 
 template <Scalar T>
 Vec<T> Vec<T>::random(std::size_t n, std::uint64_t seed, T low, T high) {
-    if (!(low < high) || !std::isfinite(low) || !std::isfinite(high)) {
-        throw InvalidArgumentError("Vec::random", "need finite bounds with low < high.");
+    if (!(low < high) || !std::isfinite(low) || !std::isfinite(high) ||
+        !std::isfinite(high - low)) {
+        throw InvalidArgumentError("Vec::random",
+                                   "need finite bounds with low < high and a finite high - low.");
     }
     std::mt19937_64 engine(seed);
     std::uniform_real_distribution<T> draw(low, high);

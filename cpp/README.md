@@ -4,7 +4,7 @@ The C++ core of Yatrices. Pure C++20, and it knows nothing about Python.
 
 ## Language standard
 
-Since 0.0.3 the engine needs C++20 (GCC 10, Clang 15 or Visual Studio 2019 16.10, or newer). It uses:
+Since 0.0.3 the engine needs C++20 (formerly C++ 17) (GCC 10, Clang 15 or Visual Studio 2019 16.10, or newer). It uses:
 
 - the `Scalar` concept, which restricts `Vec<T>`, `Matrix<T>` and every function taking them to `float` and `double`; using `Vec<int>` now fails with a short "constraints not satisfied" message;
 - `std::invocable` on `apply`, `std::floating_point` on `default_tolerance` and `approx_equal`;
@@ -153,6 +153,20 @@ g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/vector.cpp cpp/
 | Reductions | `sum`, `mean`, `min`, `max`, `max_abs`, `all_finite`, `sum_rows`, `sum_cols`, `mean_rows`, `mean_cols` |
 | Broadcasting | `add_to_rows`, `subtract_from_rows`, `centre_columns` |
 | Floats and printing | `allclose`, `to_string`, `std::cout << m` |
+| Factories (0.0.7) | `Matrixd::zeros`, `ones`, `full`, `identity`, `diag`, `random`; `A == B`, `A != B` |
+
+**Products** (0.0.7), in `yatrices/products.hpp`, explained in [docs/notions_0.0.7.md](docs/notions_0.0.7.md):
+
+| Function | Computes |
+|---|---|
+| `matvec(A, x)`, `A * x` | $A\mathbf{x}$ |
+| `matvec_transposed(A, x)` | $A^\top\mathbf{x}$ without building $A^\top$ |
+| `gemv(alpha, A, x, beta, y)` | $\mathbf{y} \leftarrow \alpha A\mathbf{x} + \beta\mathbf{y}$, in place |
+| `matmul(A, B)`, `A * B` | $AB$, cache-blocked |
+| `matmul_naive(A, B)` | $AB$ with the textbook loop, for comparison |
+| `outer(u, v)` | $\mathbf{u}\mathbf{v}^\top$ |
+| `gram(A)` | $A^\top A$, one triangle computed |
+| `matrix_power(A, k)` | $A^k$ by repeated squaring |
 
 **Errors**, in `yatrices/errors.hpp`. Each one derives from the standard exception it refines, so catching `std::invalid_argument` still works:
 
@@ -177,7 +191,8 @@ cpp/
 ├── include/yatrices/   public headers (yatrices.hpp includes all of them)
 ├── src/                implementation, one .cpp per header
 ├── tests/              C++ tests, run with ctest
+├── docs/               explanations of each update's concepts
 └── examples/           small programs that use the library
 ```
 
-The examples are the best place to start: [`examples/vector_ops.cpp`](examples/vector_ops.cpp) goes through everything a `Vec` can do, [`examples/matrix_ops.cpp`](examples/matrix_ops.cpp) does the same for `Matrix`, and [`examples/float_sum.cpp`](examples/float_sum.cpp) shows why adding up floats goes wrong.
+The examples are the best place to start: [`examples/vector_ops.cpp`](examples/vector_ops.cpp) goes through everything a `Vec` can do, [`examples/matrix_ops.cpp`](examples/matrix_ops.cpp) does the same for `Matrix`, [`examples/float_sum.cpp`](examples/float_sum.cpp) shows why adding up floats goes wrong, and [`examples/matmul_bench.cpp`](examples/matmul_bench.cpp) shows what a cache-friendly loop order is worth.

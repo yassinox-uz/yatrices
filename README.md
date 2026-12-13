@@ -11,13 +11,13 @@
 
 # Yatrices
 
-Yatrices is a small linear algebra library. The heavy lifting happens in a C++ core called **YatricesEngine**, and **yatricespy** lets you use it from Python. Think of it as a homemade little cousin of `numpy.linalg`.
+Yatrices is a small linear algebra library. The heavy lifting happens in a C++ core called **YatricesEngine**, and **yatricespy** lets you use it from Python. Think of it as a home-made little cousin of `numpy.linalg`.
 
-The name is just **Ya**ssine + ma**trices**. Nothing cleverer than that, I'm afraid.
+The name is just **Ya**ssine + ma**trices**. Nothing cleverer than that.
 
 ## Why I'm doing this
 
-For months I called `np.linalg.solve`, got my answer and moved on, without the faintest idea how it got there. That started to bother me. I'd like to work in machine learning one day, and ML is linear algebra almost wherever you look, so I decided to build it myself: in C++ first, then made usable from Python.
+For months I called `np.linalg.solve`, got my answer and moved on, without the faintest idea how it got there. That started to somewhat bother me. I'd like to work in machine learning one day, and ML is linear algebra almost wherever you look, so I decided to build it myself: in C++ first, then made usable from Python.
 
 So it's a learning project above all. I'd much rather understand a hundred lines properly than copy a thousand.
 
@@ -27,7 +27,7 @@ So it's a learning project above all. I'd much rather understand a hundred lines
 
 ## Getting started
 
-> **Coming later:** I'll publish yatricespy on [PyPI](https://pypi.org/) (so `pip install yatricespy` just works) and YatricesEngine on [vcpkg](https://vcpkg.io/). Until then, you build both from this folder as shown below.
+> **Coming later:** I'll publish **yatricespy** on [PyPI](https://pypi.org/) (so `pip install yatricespy` just works) and **YatricesEngine** on [vcpkg](https://vcpkg.io/). Until then, you build both from this folder as shown below.
 
 For the version number, rely on the [latest GitHub release](https://github.com/yassinox12834/yatrices/releases/latest). It is the reference; the badge above reads from it, and the files in this folder may be ahead of the last release.
 
@@ -54,7 +54,7 @@ print(A.T)             # [[1, 3],
 print(A.trace())       # 5.0
 ```
 
-Importing it as `yt` is wholeheartedly recommended: write `import yatricespy as yt`. It's the same kind of acronym as `import numpy as np`, short to type and instantly recognisable, and every example in this repository uses it.
+Importing it as `yt` is **wholeheartedly** recommended: write `import yatricespy as yt`. It's the same kind of acronym as `import numpy as np`, short to type and instantly recognisable, and every example in this repository uses it.
 
 **C++:**
 
@@ -74,12 +74,11 @@ Each side has its own guide with the full list of what's available: [Python](pyt
 
 The vector type is done, in both languages: `Vec` (double) and `Vecf` (float), with arithmetic, `dot`, `cross`, norms, sums and means, `angle`, `project`, `allclose`, and error messages that actually tell you what went wrong.
 
-The `Matrix` type arrived in the C++ engine in 0.0.2 and in Python in 0.0.4: `Matrix` (double) and `Matrixf` (float), with arithmetic, transpose, trace, diagonals, row operations, reductions and broadcasting, checked by real C++ tests and by Python tests against NumPy. But even the "finished" bits have plenty left to do:
+The `Matrix` type arrived in the C++ engine in 0.0.2 and in Python in 0.0.4: `Matrix` (double) and `Matrixf` (float), with arithmetic, transpose, trace, diagonals, row operations, reductions, cross products and broadcasting, checked by real C++ tests and by Python tests against NumPy. But even the "finished" bits have plenty left to do:
 
-- there's no matrix-vector or matrix-matrix product (that's next, see the roadmap)
-- the newer `Vec` functions (`argmin`, `argmax`, `normalise`, `==`, ...) aren't in Python yet either
-- you can't convert to or from NumPy arrays without going through a list
-- there's no element-wise `abs`, `sqrt`, `exp` or division, and no slicing or views
+- matrix-vector and matrix-matrix products are new in the 0.0.7 update ([what changed and why](cpp/docs/notions_0.0.7.md)), but there are no solvers yet (triangular solves are next, see the roadmap)
+- `Matrix` has no element-wise `abs`, `sqrt` or `exp` yet, and no views onto sub-matrices
+- Python `Vec` can't grow (`push_back`, `resize`), so that NumPy arrays sharing its memory stay valid
 
 There are no tutorials yet either. The plan is a short one for every algorithm, explaining what it does and why it works, and they'll go in [`docs/`](docs/) later on.
 

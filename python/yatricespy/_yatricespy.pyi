@@ -1,4 +1,4 @@
-"""yatricespy 0.0.6: Python front end of YatricesEngine (type stub).
+"""yatricespy 0.0.7: Python front end of YatricesEngine (type stub).
 
 Using it, the NumPy way
 -----------------------
@@ -512,6 +512,34 @@ class Matrix(_MatrixBase):
         """A *= k, in place. Keeps the same object and returns it."""
     def __itruediv__(self, k: float) -> Matrix:
         """A /= k, in place. Keeps the same object and returns it."""
+    @overload
+    def __matmul__(self, other: Matrix) -> Matrix:
+        """A @ B, the matrix product, as a new matrix. A.cols() must equal B.rows(), otherwise ShapeMismatchError."""
+    @overload
+    def __matmul__(self, other: Vec) -> Vec:
+        """A @ x, the matrix-vector product. x needs one entry per column of A, otherwise ShapeMismatchError."""
+    def __eq__(self, other: object) -> bool:
+        """True when both matrices have the same shape and exactly the same elements. Use allclose to compare computed results."""
+    def __ne__(self, other: object) -> bool:
+        """The opposite of ==."""
+    @staticmethod
+    def zeros(rows: int, cols: int) -> Matrix:
+        """A rows x cols matrix of zeros."""
+    @staticmethod
+    def ones(rows: int, cols: int) -> Matrix:
+        """A rows x cols matrix of ones."""
+    @staticmethod
+    def full(rows: int, cols: int, value: float) -> Matrix:
+        """A rows x cols matrix filled with value."""
+    @staticmethod
+    def identity(n: int) -> Matrix:
+        """The n x n identity matrix: ones on the main diagonal, zeros elsewhere. I @ A == A."""
+    @staticmethod
+    def diag(d: Vec) -> Matrix:
+        """A square matrix with d on the main diagonal and zeros elsewhere."""
+    @staticmethod
+    def random(rows: int, cols: int, seed: int, low: float = 0.0, high: float = 1.0) -> Matrix:
+        """Uniform random numbers in [low, high). The same seed gives the same matrix, and random(m, n, s).flatten() equals Vec.random(m * n, s)."""
 
 class Matrixf(_MatrixBase):
     """Dense row-major matrix of float32 values (C++ Matrix<float>). Works with Vecf, not Vec."""
@@ -573,6 +601,34 @@ class Matrixf(_MatrixBase):
         """A *= k, in place. Keeps the same object and returns it."""
     def __itruediv__(self, k: float) -> Matrixf:
         """A /= k, in place. Keeps the same object and returns it."""
+    @overload
+    def __matmul__(self, other: Matrixf) -> Matrixf:
+        """A @ B, the matrix product, as a new matrix. A.cols() must equal B.rows(), otherwise ShapeMismatchError."""
+    @overload
+    def __matmul__(self, other: Vecf) -> Vecf:
+        """A @ x, the matrix-vector product. x needs one entry per column of A, otherwise ShapeMismatchError."""
+    def __eq__(self, other: object) -> bool:
+        """True when both matrices have the same shape and exactly the same elements. Use allclose to compare computed results."""
+    def __ne__(self, other: object) -> bool:
+        """The opposite of ==."""
+    @staticmethod
+    def zeros(rows: int, cols: int) -> Matrixf:
+        """A rows x cols matrix of zeros."""
+    @staticmethod
+    def ones(rows: int, cols: int) -> Matrixf:
+        """A rows x cols matrix of ones."""
+    @staticmethod
+    def full(rows: int, cols: int, value: float) -> Matrixf:
+        """A rows x cols matrix filled with value."""
+    @staticmethod
+    def identity(n: int) -> Matrixf:
+        """The n x n identity matrix: ones on the main diagonal, zeros elsewhere. I @ A == A."""
+    @staticmethod
+    def diag(d: Vecf) -> Matrixf:
+        """A square matrix with d on the main diagonal and zeros elsewhere."""
+    @staticmethod
+    def random(rows: int, cols: int, seed: int, low: float = 0.0, high: float = 1.0) -> Matrixf:
+        """Uniform random numbers in [low, high). The same seed gives the same matrix, and random(m, n, s).flatten() equals Vecf.random(m * n, s)."""
 
 @overload
 def hadamard(x: Vec, y: Vec) -> Vec:
@@ -616,6 +672,54 @@ def centre_columns(A: Matrix) -> Vec:
 @overload
 def centre_columns(A: Matrixf) -> Vecf:
     """Make every column of A average 0, in place, by subtracting its mean. Returns the vector of column means. Example: the column [1, 2, 3] has mean 2 and becomes [-1, 0, 1]. First step of PCA."""
+@overload
+def matvec(A: Matrix, x: Vec) -> Vec:
+    """A @ x: one dot product per row of A. x needs one entry per column of A, otherwise ShapeMismatchError."""
+@overload
+def matvec(A: Matrixf, x: Vecf) -> Vecf:
+    """A @ x: one dot product per row of A. x needs one entry per column of A, otherwise ShapeMismatchError."""
+@overload
+def matvec_transposed(A: Matrix, x: Vec) -> Vec:
+    """A.T @ x without building A.T: a weighted sum of the rows of A. x needs one entry per row of A."""
+@overload
+def matvec_transposed(A: Matrixf, x: Vecf) -> Vecf:
+    """A.T @ x without building A.T: a weighted sum of the rows of A. x needs one entry per row of A."""
+@overload
+def gemv(alpha: float, A: Matrix, x: Vec, beta: float, y: Vec) -> None:
+    """y = alpha * A @ x + beta * y, in place (BLAS gemv). With beta = 0 the old y is ignored. x and y may be the same vector."""
+@overload
+def gemv(alpha: float, A: Matrixf, x: Vecf, beta: float, y: Vecf) -> None:
+    """y = alpha * A @ x + beta * y, in place (BLAS gemv). With beta = 0 the old y is ignored. x and y may be the same vector."""
+@overload
+def matmul(A: Matrix, B: Matrix) -> Matrix:
+    """A @ B, the matrix product, computed with a cache-blocked i-k-j loop."""
+@overload
+def matmul(A: Matrixf, B: Matrixf) -> Matrixf:
+    """A @ B, the matrix product, computed with a cache-blocked i-k-j loop."""
+@overload
+def matmul_naive(A: Matrix, B: Matrix) -> Matrix:
+    """A @ B with the textbook i-j-k triple loop. Same answer as matmul, much slower on large matrices: kept for comparison."""
+@overload
+def matmul_naive(A: Matrixf, B: Matrixf) -> Matrixf:
+    """A @ B with the textbook i-j-k triple loop. Same answer as matmul, much slower on large matrices: kept for comparison."""
+@overload
+def outer(u: Vec, v: Vec) -> Matrix:
+    """The outer product u v^T: a len(u) x len(v) matrix with entries u[i] * v[j]."""
+@overload
+def outer(u: Vecf, v: Vecf) -> Matrixf:
+    """The outer product u v^T: a len(u) x len(v) matrix with entries u[i] * v[j]."""
+@overload
+def gram(A: Matrix) -> Matrix:
+    """A.T @ A, the Gram matrix. It is symmetric, so only one triangle is computed: about half the work of A.T @ A."""
+@overload
+def gram(A: Matrixf) -> Matrixf:
+    """A.T @ A, the Gram matrix. It is symmetric, so only one triangle is computed: about half the work of A.T @ A."""
+@overload
+def matrix_power(A: Matrix, k: int) -> Matrix:
+    """A to the power k by repeated squaring (about 2 log2(k) products). matrix_power(A, 0) is the identity. A must be square, otherwise NotSquareError."""
+@overload
+def matrix_power(A: Matrixf, k: int) -> Matrixf:
+    """A to the power k by repeated squaring (about 2 log2(k) products). matrix_power(A, 0) is the identity. A must be square, otherwise NotSquareError."""
 @overload
 def distance(x: Vec, y: Vec) -> float:
     """Euclidean distance between x and y, the length of x - y."""

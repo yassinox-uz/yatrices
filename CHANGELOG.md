@@ -5,9 +5,9 @@ All notable changes to Yatrices are recorded in this file, with the most recent 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow [Semantic Versioning](https://semver.org/). Whilst the version number begins with `0.`, any part of the library may still change between releases.
 
 
-## [Unreleased]
+## [0.0.7] - 2026-12-13
 
-`Vec` can now grow, be sliced, take a plain number in `+` and `-`, be built from any range, apply the usual maths functions element by element, and compute `softmax` without overflow. A new non-owning `VecView` gives windows onto a `Vec` or a `Matrix` row. Python catches up with C++. Code that worked with 0.0.6 still works.
+`Vec` can now grow, be sliced, take a plain number in `+` and `-`, be built from any range, apply the usual maths functions element by element, and compute `softmax` without overflow. A new non-owning `VecView` gives windows onto a `Vec` or a `Matrix` row. Matrices can now be multiplied (roadmap items 1 and 2), and the build works again from a fresh checkout. Python catches up with C++. Code that worked with 0.0.6 still works, except that `min` and `max` now return NaN when the data holds a NaN. 
 
 ### Added
 
@@ -22,6 +22,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `VecView<T>` and `VecView<const T>`: a pointer and a size that own nothing. `Vec::view()`, `Vec::view(first, last)` and `Matrix::row(i)` return one; a `Vec` converts to `VecView<const T>` on its own. Views have `sum`, `dot`, `norm2`, `fill`, `scale`, `assign`, `axpy`, `+=`, `-=`, `subview` and `to_vec`; overlapping views are handled.
 - `Matrix::col(j)`, a copy of column `j`.
 - `InvalidArgumentError`, for values an operation cannot use (a step of 0, `low > high`, a range end past the end).
+- Products, in the new header `yatrices/products.hpp`: `matvec` (also `A * x`), `matvec_transposed` (computes $A^\top x$ without a transpose), `gemv` ($y \leftarrow \alpha Ax + \beta y$ in place), `matmul` (also `A * B`, cache-blocked and threaded by rows), `matmul_naive` (the textbook loop, kept as a reference), `outer`, `gram` ($A^\top A$, one triangle only) and `matrix_power` (repeated squaring).
+- `Matrix::zeros`, `ones`, `full`, `identity`, `diag` and `random` (same draws as `Vec::random`, row after row).
+- `Matrix` `==` and `!=`.
+- `+` reuses the buffer of a temporary on its right as well as on its left, for `Vec` and `Matrix`.
+- Example `example_matmul_bench`, which times `matmul_naive` against `matmul` (about 25 times faster at n = 1024).
+- New compile-time setting `YATRICES_COL_TILE` (default 256), the column width of a `matmul` block.
 
 **yatricespy (Python)**
 - The `Vec` methods and functions that existed only in C++ are now bound: `argmin`, `argmax`, `prod`, `variance`, `stddev`, `normalise`, `normalised`, `count_nonzero`, `has_nan`, `distance`, `distance1`, `distance_inf`, `lerp`, `lincomb`, `cosine_similarity`, and `==` / `!=`.
@@ -30,12 +36,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `astype("float32")` and `astype("float64")` (NumPy types and `float` work too).
 - Everything new in C++ listed above, except the growth methods (see Notes). `abs` and `pow` exist as `yt.abs` and `yt.pow` but stay out of `__all__`, so a star import never hides Python's own.
 - New classes `VecView` and `VecViewf`, returned by `Vec.view()` and `Matrix.row()`; they keep their owner alive.
+- `A @ B` and `A @ x`, `yt.matvec`, `yt.matvec_transposed`, `yt.gemv`, `yt.matmul`, `yt.matmul_naive`, `yt.outer`, `yt.gram`, `yt.matrix_power`; `Matrix.zeros`, `ones`, `full`, `identity`, `diag`, `random`; `==` and `!=` on matrices. All are in the type stub.
+
+### Changed
+- `Vec::min`, `Vec::max`, `Matrix::min` and `Matrix::max` return NaN when any element is NaN, as `argmin`/`argmax` and NumPy already did. They now run through the speed methods instead of `std::min_element`.
+- `resize` and `append` grow the capacity geometrically (at least double, never below 8), like `push_back`, so growing one element at a time costs linear time in total instead of quadratic.
+- The range constructor `Vec(first, last)` allocates once and writes in place for forward ranges.
+
+### Fixed
+- A fresh `cmake -S . -B build` failed: the examples had been moved into `cpp/include/examples/` while `cpp/CMakeLists.txt` still pointed at `cpp/examples/`. They are back in `cpp/examples/`.
+- `Vec::arange` with an enormous number of steps converted an out-of-range float to `size_t`, which is undefined behaviour; it now throws `AllocationSizeError`.
+- `Vec::random` accepted bounds whose difference overflows to infinity (`-max` to `max`); it now throws `InvalidArgumentError`.
+- `Vec(first, last)` leaked its buffer if reading the range threw an exception; the constructor now delegates to `Vec()` so the destructor runs.
+- Removed the empty file `examples/main.cpp`.
 
 ### Notes
 - Growing a `Vec` can move its numbers to new memory, which leaves every view, pointer and NumPy array onto the old memory dangling. In C++ this is your responsibility, as with `std::vector`; Python gets no growth methods so that `np.asarray(v)` and views always stay valid.
 - `exp`, `log`, `pow` and `sigmoid` call `std::exp` and friends, which compilers do not vectorise without fast-math. On 3 million doubles `yt.exp` is about 2 times slower than `np.exp`; `softmax` and `v + 1` are faster than their NumPy equivalents.
 - `random` gives the same numbers for the same seed with the same standard library; GCC, Clang and MSVC may give different ones.
 - Verified on Linux (g++ 13.3 with all five speed methods and `-Werror`, clang++, and g++ with AddressSanitizer and UBSan): 406 C++ checks and 76 Python tests pass.
+- After the products and fixes, verified on Windows (MSYS2 UCRT64 g++ 16.2, all five speed methods with `-Wall -Wextra -Wshadow -Wconversion -Werror`, THREADS with tiny tiles and thresholds, and UBSan; Python 3.14): 518 C++ checks and 92 Python tests pass.
 
 ## [0.0.6] - 2026-12-01
 

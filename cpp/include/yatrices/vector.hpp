@@ -97,11 +97,14 @@ public:
 
     template <std::input_iterator It, std::sentinel_for<It> S>
         requires std::convertible_to<std::iter_value_t<It>, T>
-    Vec(It first, S last) {
+    Vec(It first, S last) : Vec() {
         if constexpr (std::forward_iterator<It>) {
-            reserve(static_cast<std::size_t>(std::ranges::distance(first, last)));
+            const auto n = static_cast<std::size_t>(std::ranges::distance(first, last));
+            reserve(n);
+            for (; first != last; ++first) data_[size_++] = static_cast<T>(*first);
+        } else {
+            for (; first != last; ++first) push_back(static_cast<T>(*first));
         }
-        for (; first != last; ++first) push_back(static_cast<T>(*first));
     }
 
     template <std::ranges::input_range R>
@@ -209,6 +212,7 @@ public:
 
 private:
     void reallocate(std::size_t new_capacity);
+    [[nodiscard]] std::size_t grown_capacity(std::size_t needed) const noexcept;
 
     T* data_ = nullptr;
     std::size_t size_ = 0;
@@ -227,8 +231,9 @@ template <Scalar T> [[nodiscard]] Vec<T> operator-(const Vec<T>& a, non_deduced_
 template <Scalar T> [[nodiscard]] Vec<T> operator-(non_deduced_t<T> k, const Vec<T>& a);
 
 template <Scalar T> [[nodiscard]] inline Vec<T> operator+(Vec<T>&& a, const Vec<T>& b) { a += b;        return std::move(a); }
-template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a, const Vec<T>& b) { a -= b;        return std::move(a); }
-template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a)                  { a.scale(T{-1}); return std::move(a); }
+template <Scalar T> [[nodiscard]] inline Vec<T> operator+(const Vec<T>& a, Vec<T>&& b) { b += a;        return std::move(b); }
+template <Scalar T> [[nodiscard]] inline Vec<T> operator+(Vec<T>&& a, Vec<T>&& b)      { a += b;        return std::move(a); }
+template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a, const Vec<T>& b) { a -= b;        return std::move(a); }template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a)                  { a.scale(T{-1}); return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator*(Vec<T>&& a, non_deduced_t<T> alpha)         { a *= alpha;     return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator*(non_deduced_t<T> alpha, Vec<T>&& a)         { a *= alpha;     return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator/(Vec<T>&& a, non_deduced_t<T> alpha)         { a /= alpha;     return std::move(a); }
