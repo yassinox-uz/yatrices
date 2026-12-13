@@ -1,6 +1,5 @@
 import yatricespy as yt
 
-def test_import():
-    print(yt.__version__)
+f = lambda: print(yt.__version__)
+f()
 
-test_import()
