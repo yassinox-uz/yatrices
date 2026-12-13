@@ -113,4 +113,4 @@ Yatrices is released under the MIT licence. See [LICENSE](LICENSE).
 
 ---
 
-<p align="center">Made in Casablanca, with patience, a good few late evenings and far too many <code>static_assert</code>s. 🌊</p>
+
