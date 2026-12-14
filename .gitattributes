@@ -1,7 +1,7 @@
 
 * linguist-detectable=false
 *.cpp           linguist-language=C++    linguist-detectable=true
-*.hpp           linguist-language=B    linguist-detectable=true
+*.hpp           linguist-language=C++    linguist-detectable=true
 *.h             linguist-language=C      linguist-detectable=true
 CMakeLists.txt  linguist-language=CMake  linguist-detectable=true
 *.cmake         linguist-language=CMake  linguist-detectable=true
