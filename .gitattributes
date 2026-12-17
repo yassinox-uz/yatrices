@@ -6,3 +6,4 @@
 CMakeLists.txt  linguist-language=CMake  linguist-detectable=true
 *.cmake         linguist-language=CMake  linguist-detectable=true
 *.py            linguist-language=Python linguist-detectable=true
+*.yml linguist-detectable=true
