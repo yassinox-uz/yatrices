@@ -1,4 +1,5 @@
 #include "yatrices/errors.hpp"
+#include "yatrices/vector.hpp"
 
 #include <cstdio>
 #include <string>
@@ -121,5 +122,21 @@ OutOfMemoryError::OutOfMemoryError(std::size_t count, std::size_t element_bytes)
     : message_("yatrices: not enough memory to allocate " + str(count) + " elements (" +
                human_bytes(static_cast<double>(count) * static_cast<double>(element_bytes)) +
                "). Free some memory, or use float instead of double to halve the size.") {}
+
+FileError::FileError(const char* where, const std::string& path, const std::string& reason)
+    : std::runtime_error(std::string("yatrices: ") + where + ": " + path + ": " + reason) {}
+
+namespace detail {
+
+void debug_index_error(const char* where, std::size_t index, std::size_t size) {
+    throw IndexError(where, index, size);
+}
+
+void debug_axis_error(const char* where, const char* axis, std::size_t index,
+                      std::size_t size) {
+    throw IndexError(where, axis, index, size);
+}
+
+}
 
 }

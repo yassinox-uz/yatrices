@@ -5,9 +5,9 @@
 <p align="center">
   <a href="https://github.com/yassinox12834/yatrices/releases/latest"><img alt="latest release" src="https://img.shields.io/github/v/release/yassinox12834/yatrices?color=0aa5a5"></a>
   <a href="https://github.com/yassinox12834/yatrices/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/yassinox12834/yatrices/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-0b6e8a">
-  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-14a86b">
-  <img alt="status" src="https://img.shields.io/badge/status-early%20days-lightgrey">
+  <img alt="C++20" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fyassinox12834%2Fyatrices%2Fmain%2FCMakeLists.txt&amp;search=set%5C%28CMAKE_CXX_STANDARD%5Cs%2B%28%5Cd%2B%29%5C%29&amp;replace=%241&amp;label=C%2B%2B&amp;color=0b6e8a">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fyassinox12834%2Fyatrices%2Fmain%2Fpyproject.toml&amp;search=requires-python%5Cs%2A%3D%5Cs%2A%22%3E%3D%28%5B%5Cd.%5D%2B%29&amp;replace=%241%2B&amp;label=Python&amp;color=14a86b">
+  <img alt="status" src="https://img.shields.io/badge/status-out%20of%20the%20shallows-0aa5a5">
 </p>
 
 # Yatrices
@@ -18,7 +18,7 @@ The name is just **Ya**ssine + ma**trices**. Nothing cleverer than that.
 
 ## Why I'm doing this
 
-For months I called `np.linalg.solve`, got my answer and moved on, without the faintest idea how it got there. That started to somewhat bother me. I'd like to work in machine learning one day, and ML is linear algebra almost wherever you look, so I decided to build it myself: in C++ first, then made usable from Python.
+For months I called `np.linalg.solve`, got my answer and moved on, without the faintest idea how it got there. That started to somewhat bother me. I'd like to work in machine learning some day, and ML is linear algebra almost wherever you look, so I decided to build it myself: in C++ first, then made usable from Python.
 
 So it's a learning project above all. I'd much rather understand a hundred lines properly than copy a thousand.
 
@@ -30,9 +30,9 @@ So it's a learning project above all. I'd much rather understand a hundred lines
 
 > **Coming later:** I'll publish **yatricespy** on [PyPI](https://pypi.org/) (so `pip install yatricespy` just works) and **YatricesEngine** on [vcpkg](https://vcpkg.io/). Until then, you build both from this folder as shown below.
 
-For the version number, rely on the [latest GitHub release](https://github.com/yassinox12834/yatrices/releases/latest). It is the reference; the badge above reads from it, and the files in this folder may be ahead of the last release.
+For the version number, rely on the [latest GitHub release](https://github.com/yassinox12834/yatrices/releases/latest). It is the reference ; the badge above reads from it, and the files in this folder may be ahead of the last release.
 
-You'll need CMake 3.20 or later, a C++20 compiler (GCC 10, Clang 15 or Visual Studio 2019 16.10, or anything newer) and, for the Python side, Python 3.10 or later.
+You'll need CMake 3.20 or a later version, a C++20 compiler (GCC 10, Clang 15 or Visual Studio 2019 16.10, or anything newer) and, for the Python side, Python 3.10 or later.
 
 **Python** (pip compiles the engine for you, so a C++ compiler must be on your PATH; on Windows, MSYS2's g++ works):
 
@@ -53,6 +53,12 @@ A = yt.Matrix([[1, 2], [3, 4]])
 print(A.T)             # [[1, 3],
                        #  [2, 4]]
 print(A.trace())       # 5.0
+print(A @ A)           # [[ 7, 10],
+                       #  [15, 22]]
+
+print(x[x > 1])            # [2, 3]
+print(A[:, 1])             # [2, 4]
+print(x.inserted(1, 9))    # [1, 9, 2, 3]
 ```
 
 Importing it as `yt` is **wholeheartedly** recommended: write `import yatricespy as yt`. It's the same kind of acronym as `import numpy as np`, short to type and instantly recognisable, and every example in this repository uses it.
@@ -75,13 +81,13 @@ Each side has its own guide with the full list of what's available: [Python](pyt
 
 The vector type is done, in both languages: `Vec` (double) and `Vecf` (float), with arithmetic, `dot`, `cross`, norms, sums and means, `angle`, `project`, `allclose`, and error messages that actually tell you what went wrong.
 
-The `Matrix` type arrived in the C++ engine in 0.0.2 and in Python in 0.0.4: `Matrix` (double) and `Matrixf` (float), with arithmetic, transpose, trace, diagonals, row operations, reductions, cross products and broadcasting, checked by real C++ tests and by Python tests against NumPy. But even the "finished" bits have plenty left to do:
+The `Matrix` type arrived in the C++ engine in 0.0.2 and in Python in 0.0.4: `Matrix` (double) and `Matrixf` (float), with arithmetic, transpose, trace, diagonals, row operations, reductions, cross products and broadcasting, checked by real C++ tests and by Python tests against NumPy. Since 0.0.8, both types also have masks, comparisons and element-wise maths; vectors can be sorted and searched, matrices sliced, stacked and split, and everything can be pickled or saved to CSV. But even the "finished" bits have plenty left to do:
 
-- matrix-vector and matrix-matrix products are new in the 0.0.7 update ([what changed and why](cpp/docs/notions_0.0.7.md)), but there are no solvers yet (triangular solves are next, see the roadmap)
-- `Matrix` has no element-wise `abs`, `sqrt` or `exp` yet, and no views onto sub-matrices
-- Python `Vec` can't grow (`push_back`, `resize`), so that NumPy arrays sharing its memory stay valid
+- matrix-vector and matrix-matrix products arrived in 0.0.7 ([what changed and why](cpp/docs/notions_0.0.7.md)), but there are no solvers yet (triangular solves are next, see the roadmap)
+- `A[a:b, c:d]` copies its elements: there are no views onto sub-matrices yet, only onto rows
+- Python objects can't be resized in place (`v.inserted(i, x)` and `A.appended_row(row)` return new ones), so that NumPy arrays sharing their memory stay valid
 
-There are no tutorials yet either. The plan is a short one for every algorithm, explaining what it does and why it works, and they'll go in [`docs/`](docs/) later on.
+There are no tutorials yet either. The plan is a short one for every algorithm, explaining what it does and why it works, and they'll go in [`cpp/docs/`](cpp/docs/) later on.
 
 What's coming next is listed in [ROADMAP.md](ROADMAP.md), and everything that has changed is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -90,8 +96,7 @@ What's coming next is listed in [ROADMAP.md](ROADMAP.md), and everything that ha
 ```
 cpp/      YatricesEngine, the C++ core (knows nothing about Python)
 python/   yatricespy, the Python package
-docs/     one tutorial per concept (none written yet)
-after/    stubs for everything planned after 0.0.2
+after/    stubs for what is planned next
 assets/   logo and banners
 ```
 

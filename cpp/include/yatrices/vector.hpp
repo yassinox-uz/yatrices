@@ -25,6 +25,28 @@ inline constexpr UninitialisedTag uninitialised{};
 template <typename T>
 concept Scalar = std::same_as<T, float> || std::same_as<T, double>;
 
+// Debug bounds checks (roadmap E4).
+// Build with -DYATRICES_DEBUG (CMake: -DYATRICES_DEBUG=ON) and v[i], VecView[i], A(i, j),
+// row_data, swap_rows, scale_row and add_row_multiple check their indices and throw
+// IndexError. In a normal build the macros expand to nothing, so release code pays nothing.
+namespace detail {
+[[noreturn]] void debug_index_error(const char* where, std::size_t index, std::size_t size);
+[[noreturn]] void debug_axis_error(const char* where, const char* axis, std::size_t index,
+                                   std::size_t size);
+}
+
+#ifdef YATRICES_DEBUG
+#define YATRICES_INDEX_NOEXCEPT
+#define YATRICES_CHECK_INDEX(where, i, n) \
+    ((i) < (n) ? (void)0 : ::yatrices::detail::debug_index_error(where, i, n))
+#define YATRICES_CHECK_AXIS(where, axis, i, n) \
+    ((i) < (n) ? (void)0 : ::yatrices::detail::debug_axis_error(where, axis, i, n))
+#else
+#define YATRICES_INDEX_NOEXCEPT noexcept
+#define YATRICES_CHECK_INDEX(where, i, n) ((void)0)
+#define YATRICES_CHECK_AXIS(where, axis, i, n) ((void)0)
+#endif
+
 
 template <typename T>
 using non_deduced_t = std::type_identity_t<T>;
@@ -51,7 +73,10 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
     [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
 
-    E& operator[](std::size_t i) const noexcept { return data_[i]; }
+    E& operator[](std::size_t i) const YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_INDEX("VecView[]", i, size_);
+        return data_[i];
+    }
     E& at(std::size_t i) const;
 
     E* data() const noexcept { return data_; }
@@ -140,10 +165,22 @@ public:
     void pop_back();
     void append(const Vec& other);
     void clear() noexcept { size_ = 0; }
+    // insert(i, x) puts x at position i and shifts the rest right; i may equal size().
+    void insert(std::size_t i, T value);
+    void insert(std::size_t i, const Vec& values);
+    // erase(i) removes element i; erase(first, last) removes first to last - 1.
+    void erase(std::size_t i);
+    void erase(std::size_t first, std::size_t last);
     void shrink_to_fit();
 
-    T&       operator[](std::size_t i) noexcept       { return data_[i]; }
-    const T& operator[](std::size_t i) const noexcept { return data_[i]; }
+    T& operator[](std::size_t i) YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_INDEX("Vec[]", i, size_);
+        return data_[i];
+    }
+    const T& operator[](std::size_t i) const YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_INDEX("Vec[]", i, size_);
+        return data_[i];
+    }
     T&       at(std::size_t i);
     const T& at(std::size_t i) const;
 
@@ -181,6 +218,9 @@ public:
     Vec& operator/=(T alpha) noexcept;
     Vec& operator+=(T k) noexcept;
     Vec& operator-=(T k) noexcept;
+    // Element by element, in place: self[i] *= other[i] and self[i] /= other[i].
+    Vec& operator*=(const Vec& other);
+    Vec& operator/=(const Vec& other);
 
     template <std::invocable<T> F>
     Vec& apply(F f) {
@@ -233,7 +273,8 @@ template <Scalar T> [[nodiscard]] Vec<T> operator-(non_deduced_t<T> k, const Vec
 template <Scalar T> [[nodiscard]] inline Vec<T> operator+(Vec<T>&& a, const Vec<T>& b) { a += b;        return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator+(const Vec<T>& a, Vec<T>&& b) { b += a;        return std::move(b); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator+(Vec<T>&& a, Vec<T>&& b)      { a += b;        return std::move(a); }
-template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a, const Vec<T>& b) { a -= b;        return std::move(a); }template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a)                  { a.scale(T{-1}); return std::move(a); }
+template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a, const Vec<T>& b) { a -= b;        return std::move(a); }
+template <Scalar T> [[nodiscard]] inline Vec<T> operator-(Vec<T>&& a)                  { a.scale(T{-1}); return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator*(Vec<T>&& a, non_deduced_t<T> alpha)         { a *= alpha;     return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator*(non_deduced_t<T> alpha, Vec<T>&& a)         { a *= alpha;     return std::move(a); }
 template <Scalar T> [[nodiscard]] inline Vec<T> operator/(Vec<T>&& a, non_deduced_t<T> alpha)         { a /= alpha;     return std::move(a); }

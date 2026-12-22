@@ -82,9 +82,52 @@ Every row must have the same length: `yt.Matrix([[1, 2], [3]])` raises `yt.Ragge
 
 As with vectors, the two can't be mixed, and a `Matrix` only works with a `Vec` (a `Matrixf` with a `Vecf`).
 
-`A @ B` and `A @ x` are not there yet: the matrix products are the next item in the [roadmap](../ROADMAP.md).
+`A @ B` and `A @ x` are the matrix products, since 0.0.7.
 
 A longer tour is in [`examples/matrix_tour.py`](examples/matrix_tour.py).
+
+### Masks, slices and files
+
+New in 0.0.8:
+
+```python
+v = yt.Vec([5, 1, 4])
+v > 2                        # Mask([True, False, True])
+v[v > 2]                     # [5, 4]
+v[v > 2] = 0                 # v is now [0, 1, 0]
+yt.sort(v), v.argsort()      # a sorted copy; the positions that sort v
+yt.median(v)                 # 0.0
+
+A = yt.Matrix([[1, 2, 3], [4, 5, 6]])
+A[0], A[:, 1]                # row 0 (a view) and column 1 (a copy)
+A[0:2, 1:3]                  # a 2 x 2 matrix (a copy)
+A[A > 4] = 0
+yt.hstack([A, A]).shape      # (2, 6)
+
+yt.save_csv(A, "a.csv")
+yt.load_matrix_csv("a.csv") == A   # True
+```
+
+`==` compares two whole objects and gives one bool; `yt.equal(v, w)` gives one answer per element. A list is not a matrix index: `A[[0, 2]]` raises `TypeError`, and `A[0, 2]` is one element.
+
+Nothing in Python resizes a `Vec` or a `Matrix` in place, because `np.asarray(v)` shares memory with `v`. These methods return a new object instead:
+
+```python
+v = yt.Vec([1, 2, 3])
+v.inserted(1, 9)             # [1, 9, 2, 3]
+v.appended(4, 5)             # [1, 2, 3, 4, 5]
+v.erased(0)                  # [2, 3]
+v = v.appended(4)            # keep the result by giving it the same name
+
+A = yt.Matrix([[1, 2], [3, 4]])
+A.inserted_row(1, [7, 8])    # [[1, 2], [7, 8], [3, 4]]
+A.appended_col([7, 8])       # [[1, 2, 7], [3, 4, 8]]
+A.erased_row(0)              # [[3, 4]]
+```
+
+Each call copies everything, so to build a long vector, fill a Python list first and make one `Vec` at the end.
+
+More in [`examples/features_tour.py`](examples/features_tour.py); the type stub describes every function.
 
 ## Everything available
 
@@ -100,7 +143,18 @@ A longer tour is in [`examples/matrix_tour.py`](examples/matrix_tour.py).
 | `dot(other)`, `v @ other` | dot product |
 | `norm1()`, `norm2()`, `norm_inf()` | sum of absolute values; length; largest absolute value |
 | `sum()`, `mean()`, `min()`, `max()` | the usual reductions |
+| `prod()`, `variance()`, `stddev()` | product; variance; standard deviation |
+| `argmin()`, `argmax()` | position of the smallest or largest element |
+| `count_nonzero()`, `has_nan()` | how many elements aren't 0; whether there is a NaN |
 | `all_finite()` | `False` if anything is NaN or infinite |
+| `normalise()`, `normalised()` | give the vector length 1, in place or as a copy |
+| `v[a:b:c]`, `head(n)`, `tail(n)`, `reversed()` | copies of a part, or of the whole in reverse order |
+| `reverse()`, `sort()` | in place |
+| `argsort()`, `cumsum()`, `cumprod()` | positions that sort the vector; running sum; running product |
+| `inserted(i, x)`, `appended(x)`, `erased(i)`, `erased(start, stop)` | a new, longer or shorter vector |
+| `view()`, `view(start, stop)` | a `VecView`: a window that shares the memory |
+| `astype("float32")` | convert to `Vecf` (or back to `Vec`) |
+| `Vec.zeros`, `ones`, `full`, `unit`, `linspace`, `arange`, `random` | ready-made vectors |
 | `Vec.dtype`, `Vec.default_tolerance()` | `"float64"`; the tolerance `allclose` uses by default |
 
 **Methods on `Matrix` and `Matrixf`**
@@ -120,7 +174,14 @@ A longer tour is in [`examples/matrix_tour.py`](examples/matrix_tour.py).
 | `swap_rows(i, j)`, `scale_row(i, alpha)`, `add_row_multiple(target, source, alpha)` | the three elementary row operations, in place |
 | `sum()`, `mean()`, `min()`, `max()`, `max_abs()` | reductions over every element |
 | `sum_rows()`, `sum_cols()`, `mean_rows()`, `mean_cols()` | one result per row or per column, as a vector |
+| `argmin()`, `argmax()` | the `(row, column)` of the smallest or largest element |
+| `min_rows()`, `max_rows()`, `argmin_rows()`, `argmax_rows()`, `var_rows()`, `std_rows()` | one result per row; the same names ending in `_cols` give one per column |
 | `all_finite()` | `False` if anything is NaN or infinite |
+| `row(i)`, `col(j)`, `set_row(i, v)`, `set_col(j, v)` | a view of a row; a copy of a column; overwrite one |
+| `block(i, j, h, w)`, `set_block(i, j, B)` | copy or overwrite an `h` by `w` rectangle |
+| `inserted_row(i, r)`, `appended_row(r)`, `erased_row(i)` | a new matrix with one row more or less |
+| `inserted_col(j, c)`, `appended_col(c)`, `erased_col(j)` | the same for columns |
+| `Matrix.zeros`, `ones`, `full`, `identity`, `diag`, `random` | ready-made matrices |
 | `Matrix.dtype`, `Matrix.default_tolerance()` | `"float64"`; the tolerance `allclose` uses by default |
 
 **Functions**
@@ -135,6 +196,59 @@ A longer tour is in [`examples/matrix_tour.py`](examples/matrix_tour.py).
 | `yt.centre_columns(A)` | make every column of `A` average 0, in place; returns the column means |
 | `yt.allclose(x, y, rtol=..., atol=...)` | `True` if every pair of elements is close enough (vectors or matrices) |
 | `yt.approx_equal(a, b, rtol=..., atol=...)` | the same test for two plain numbers |
+| `yt.distance`, `yt.distance1`, `yt.distance_inf` | distance between two vectors, in each norm |
+| `yt.cosine_similarity(u, v)` | cosine of the angle between two vectors |
+| `yt.lincomb(alpha, u, beta, v)`, `yt.lerp(u, v, t)` | `alpha * u + beta * v`; the point a fraction `t` of the way from `u` to `v` |
+
+**Products**
+
+| Function | Result |
+|---|---|
+| `yt.matvec(A, x)`, `A @ x`; `yt.matmul(A, B)`, `A @ B` | matrix products |
+| `yt.matvec_transposed(A, x)` | `A.T @ x` without building the transpose |
+| `yt.gemv(alpha, A, x, beta, y)` | `y = alpha * A @ x + beta * y`, in place |
+| `yt.matmul_naive(A, B)` | the textbook loop, for comparison |
+| `yt.outer(u, v)`, `yt.gram(A)`, `yt.matrix_power(A, k)` | outer product; `A.T @ A`; `A` multiplied by itself `k` times |
+
+**Element by element** (vectors and matrices, unless stated)
+
+| Function | Result |
+|---|---|
+| `yt.abs`, `sqrt`, `exp`, `log`, `square`, `pow`, `clip`, `sign` | the usual maths |
+| `yt.sin`, `cos`, `tan` (vectors only), `tanh`, `floor`, `ceil`, `round` | the same; `round` sends halves away from zero |
+| `yt.sigmoid`, `relu` | activation functions |
+| `yt.divide`, `maximum`, `minimum` | on two objects of the same shape |
+| `yt.floor_divide`, `mod` | `//` and `%`, vectors only |
+| `yt.less`, `less_equal`, `greater`, `greater_equal`, `equal`, `not_equal`, `isnan`, `isfinite` | a `Mask` |
+| `yt.where(mask, a, b)`, `yt.select(x, mask)` | `a` where the mask is true and `b` elsewhere; the chosen elements |
+
+**Ordering and searching** (vectors)
+
+| Function | Result |
+|---|---|
+| `yt.sort`, `argsort`, `unique`, `median`, `percentile(v, q)` | NaN is sorted last |
+| `yt.cumsum`, `cumprod`, `diff` | running sum, running product, differences between neighbours |
+| `yt.take(v, positions)`, `yt.concat(a, b)` | the elements at these positions; two vectors joined |
+| `yt.find(v, x)`, `yt.count(v, x)` | first position of `x`, or `-1`; how many times it appears |
+| `yt.softmax`, `log_softmax`, `logsumexp` | computed without overflow |
+
+**Whole matrices**
+
+| Function | Result |
+|---|---|
+| `yt.hstack([A, B])`, `yt.vstack([A, B])` | matrices side by side, or on top of each other |
+| `yt.hsplit(A, j)`, `yt.vsplit(A, i)` | cut a matrix in two, before column `j` or row `i` |
+| `yt.softmax_rows`, `log_softmax_rows` | the same functions, on each row |
+| `yt.normalise_rows`, `normalise_cols` | give each row or column length 1, in place |
+| `yt.norm_fro`, `norm1`, `norm_inf`, `row_norms`, `col_norms` | matrix norms; the length of each row or column |
+
+**Masks, files and version**
+
+| Name | Result |
+|---|---|
+| `Mask` | `any()`, `all()`, `count()`, `indices()`, `tolist()`, `shape`, `&`, `\|`, `^`, `~` |
+| `yt.save_csv(x, path)`, `yt.load_vec_csv(path)`, `yt.load_matrix_csv(path)` | text files that give back exactly the same numbers; `path` is a string |
+| `yt.version()`, `yt.__version__` | the version of the engine |
 
 ## Errors
 
@@ -152,6 +266,8 @@ Every error from the engine arrives as its own Python class. Each one inherits f
 | `yt.RaggedRowsError` | `ValueError` | building a matrix from rows of different lengths |
 | `yt.EmptyMatrixError` | `ValueError` | `mean`, `min`, `max` or `max_abs` of an empty matrix |
 | `yt.AllocationSizeError` | `ValueError` | a size far too large to exist |
+| `yt.InvalidArgumentError` | `ValueError` | a value the operation cannot use (a step of 0, a percentile above 100) |
+| `yt.FileError` | `OSError` | a CSV file that can't be opened, read or written |
 | `yt.OutOfMemoryError` | `MemoryError` | the computer ran out of memory |
 
 ```python
@@ -182,7 +298,7 @@ cmake -S . -B build -DYATRICES_BUILD_CAPI=ON
 cmake --build build
 ```
 
-This builds a shared library (`libyatrices_c.so`, `libyatrices_c.dylib` or `yatrices_c.dll`). Every function is described in [`capi/capi.h`](capi/capi.h): vectors and matrices of `double` are handed out as opaque pointers, every function that can fail returns a status code, and `yt_last_error()` gives the engine's full message.
+This builds a shared library (`libyatrices_c.so`, `libyatrices_c.dylib` or `yatrices_c.dll`). Every function is described in [`capi/capi.h`](capi/capi.h): vectors and matrices of `double` are handed out as opaque pointers, every function that can fail returns a status code, and `yt_last_error()` gives the engine's full message. It does not have the additions of 0.0.7 and 0.0.8 yet.
 
 ```c
 #include "capi.h"

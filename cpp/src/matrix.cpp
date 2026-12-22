@@ -349,18 +349,24 @@ void Matrix<T>::set_diagonal(const Vec<T>& d, std::ptrdiff_t k) {
 }
 
 template <Scalar T>
-void Matrix<T>::swap_rows(std::size_t i, std::size_t j) noexcept {
+void Matrix<T>::swap_rows(std::size_t i, std::size_t j) YATRICES_INDEX_NOEXCEPT {
+    YATRICES_CHECK_AXIS("Matrix::swap_rows", "row", i, rows_);
+    YATRICES_CHECK_AXIS("Matrix::swap_rows", "row", j, rows_);
     if (i == j) return;
     std::swap_ranges(row_data(i), row_data(i) + cols_, row_data(j));
 }
 
 template <Scalar T>
-void Matrix<T>::scale_row(std::size_t i, T alpha) noexcept {
+void Matrix<T>::scale_row(std::size_t i, T alpha) YATRICES_INDEX_NOEXCEPT {
+    YATRICES_CHECK_AXIS("Matrix::scale_row", "row", i, rows_);
     apply_kernel(row_data(i), cols_, [alpha](T p) { return p * alpha; });
 }
 
 template <Scalar T>
-void Matrix<T>::add_row_multiple(std::size_t target, std::size_t source, T alpha) noexcept {
+void Matrix<T>::add_row_multiple(std::size_t target, std::size_t source,
+                                 T alpha) YATRICES_INDEX_NOEXCEPT {
+    YATRICES_CHECK_AXIS("Matrix::add_row_multiple", "row", target, rows_);
+    YATRICES_CHECK_AXIS("Matrix::add_row_multiple", "row", source, rows_);
     if (target == source) {
         scale_row(target, T{1} + alpha);
         return;
@@ -585,6 +591,273 @@ std::string to_string(const Matrix<T>& A, int digits) {
 template <Scalar T>
 std::ostream& operator<<(std::ostream& os, const Matrix<T>& A) {
     return os << to_string(A);
+}
+
+// ---- Pieces --------------------------------------------------------------------------
+
+namespace {
+
+void check_block(const char* who, std::size_t i, std::size_t j, std::size_t h, std::size_t w,
+                 std::size_t rows, std::size_t cols) {
+    if (i > rows || h > rows - i || j > cols || w > cols - j) {
+        throw InvalidArgumentError(
+            who, "the block of " + std::to_string(h) + " x " + std::to_string(w) +
+                     " starting at (" + std::to_string(i) + ", " + std::to_string(j) +
+                     ") does not fit inside a " + std::to_string(rows) + " x " +
+                     std::to_string(cols) + " matrix.");
+    }
+}
+
+// Index of the best element along a strided line; the first NaN wins, like Vec::argmin.
+template <Scalar T, typename Better>
+std::size_t arg_best(const T* p, std::size_t n, std::size_t stride, Better better) noexcept {
+    std::size_t best = 0;
+    for (std::size_t k = 1; k < n; ++k) {
+        const T b = p[best * stride];
+        const T c = p[k * stride];
+        if (b != b) break;
+        if (c != c || better(c, b)) best = k;
+    }
+    return best;
+}
+
+template <Scalar T>
+T line_variance(const T* p, std::size_t n, std::size_t stride, bool sample) noexcept {
+    T mean{0};
+    for (std::size_t k = 0; k < n; ++k) mean += p[k * stride];
+    mean /= static_cast<T>(n);
+    T ss{0};
+    for (std::size_t k = 0; k < n; ++k) {
+        const T d = p[k * stride] - mean;
+        ss += d * d;
+    }
+    return ss / static_cast<T>(sample ? n - 1 : n);
+}
+
+}
+
+template <Scalar T>
+Matrix<T> Matrix<T>::block(std::size_t i, std::size_t j, std::size_t h, std::size_t w) const {
+    check_block("Matrix::block", i, j, h, w, rows_, cols_);
+    Matrix out(h, w, uninitialised);
+    for (std::size_t r = 0; r < h; ++r) {
+        if (w != 0) std::memcpy(out.row_data(r), row_data(i + r) + j, w * sizeof(T));
+    }
+    return out;
+}
+
+template <Scalar T>
+void Matrix<T>::set_block(std::size_t i, std::size_t j, const Matrix& B) {
+    check_block("Matrix::set_block", i, j, B.rows(), B.cols(), rows_, cols_);
+    if (&B == this) return;  // only the whole matrix fits on itself, at (0, 0)
+    for (std::size_t r = 0; r < B.rows(); ++r) {
+        if (B.cols() != 0) std::memcpy(row_data(i + r) + j, B.row_data(r), B.cols() * sizeof(T));
+    }
+}
+
+template <Scalar T>
+void Matrix<T>::set_row(std::size_t i, const Vec<T>& values) {
+    if (i >= rows_) throw IndexError("Matrix::set_row", "row", i, rows_);
+    if (values.size() != cols_) throw WrongSizeError("Matrix::set_row", values.size(), cols_);
+    if (cols_ != 0) std::memmove(row_data(i), values.data(), cols_ * sizeof(T));
+}
+
+template <Scalar T>
+void Matrix<T>::set_col(std::size_t j, const Vec<T>& values) {
+    if (j >= cols_) throw IndexError("Matrix::set_col", "column", j, cols_);
+    if (values.size() != rows_) throw WrongSizeError("Matrix::set_col", values.size(), rows_);
+    const Vec<T> copy(values);  // values may live inside this matrix
+    for (std::size_t r = 0; r < rows_; ++r) data_[r * cols_ + j] = copy[r];
+}
+
+// ---- Growing and shrinking --------------------------------------------------------------
+
+template <Scalar T>
+void Matrix<T>::insert_row(std::size_t i, const Vec<T>& values) {
+    if (i > rows_) throw IndexError("Matrix::insert_row", "row", i, rows_ + 1);
+    const std::size_t n = (rows_ == 0 && cols_ == 0) ? values.size() : cols_;
+    if (values.size() != n) throw WrongSizeError("Matrix::insert_row", values.size(), n);
+    Matrix out(rows_ + 1, n, uninitialised);
+    if (i != 0 && n != 0) std::memcpy(out.data_, data_, i * n * sizeof(T));
+    if (n != 0) std::memcpy(out.row_data(i), values.data(), n * sizeof(T));
+    if (i != rows_ && n != 0) {
+        std::memcpy(out.row_data(i + 1), row_data(i), (rows_ - i) * n * sizeof(T));
+    }
+    swap(out);
+}
+
+template <Scalar T>
+void Matrix<T>::insert_col(std::size_t j, const Vec<T>& values) {
+    if (j > cols_) throw IndexError("Matrix::insert_col", "column", j, cols_ + 1);
+    const std::size_t m = (rows_ == 0 && cols_ == 0) ? values.size() : rows_;
+    if (values.size() != m) throw WrongSizeError("Matrix::insert_col", values.size(), m);
+    Matrix out(m, cols_ + 1, uninitialised);
+    for (std::size_t r = 0; r < m; ++r) {
+        T* dst = out.row_data(r);
+        if (j != 0) std::memcpy(dst, row_data(r), j * sizeof(T));
+        dst[j] = values[r];
+        if (j != cols_) std::memcpy(dst + j + 1, row_data(r) + j, (cols_ - j) * sizeof(T));
+    }
+    swap(out);
+}
+
+template <Scalar T>
+void Matrix<T>::erase_row(std::size_t i) {
+    if (i >= rows_) throw IndexError("Matrix::erase_row", "row", i, rows_);
+    Matrix out(rows_ - 1, cols_, uninitialised);
+    if (i != 0 && cols_ != 0) std::memcpy(out.data_, data_, i * cols_ * sizeof(T));
+    if (i + 1 != rows_ && cols_ != 0) {
+        std::memcpy(out.row_data(i), row_data(i + 1), (rows_ - i - 1) * cols_ * sizeof(T));
+    }
+    swap(out);
+}
+
+template <Scalar T>
+void Matrix<T>::erase_col(std::size_t j) {
+    if (j >= cols_) throw IndexError("Matrix::erase_col", "column", j, cols_);
+    Matrix out(rows_, cols_ - 1, uninitialised);
+    for (std::size_t r = 0; r < rows_; ++r) {
+        T* dst = out.row_data(r);
+        if (j != 0) std::memcpy(dst, row_data(r), j * sizeof(T));
+        if (j + 1 != cols_) std::memcpy(dst + j, row_data(r) + j + 1, (cols_ - j - 1) * sizeof(T));
+    }
+    swap(out);
+}
+
+// ---- One answer per row or per column -----------------------------------------------------
+
+template <Scalar T>
+Vec<T> Matrix<T>::min_rows() const {
+    if (cols_ == 0) throw EmptyMatrixError("Matrix::min_rows");
+    Vec<T> out(rows_, uninitialised);
+    for (std::size_t i = 0; i < rows_; ++i) out[i] = detail::min_kernel(row_data(i), cols_);
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::max_rows() const {
+    if (cols_ == 0) throw EmptyMatrixError("Matrix::max_rows");
+    Vec<T> out(rows_, uninitialised);
+    for (std::size_t i = 0; i < rows_; ++i) out[i] = detail::max_kernel(row_data(i), cols_);
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::min_cols() const {
+    if (rows_ == 0) throw EmptyMatrixError("Matrix::min_cols");
+    Vec<T> out(cols_, uninitialised);
+    for (std::size_t j = 0; j < cols_; ++j) {
+        out[j] = data_[arg_best(data_ + j, rows_, cols_, [](T a, T b) { return a < b; }) * cols_ + j];
+    }
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::max_cols() const {
+    if (rows_ == 0) throw EmptyMatrixError("Matrix::max_cols");
+    Vec<T> out(cols_, uninitialised);
+    for (std::size_t j = 0; j < cols_; ++j) {
+        out[j] = data_[arg_best(data_ + j, rows_, cols_, [](T a, T b) { return a > b; }) * cols_ + j];
+    }
+    return out;
+}
+
+template <Scalar T>
+std::vector<std::size_t> Matrix<T>::argmin_rows() const {
+    if (cols_ == 0) throw EmptyMatrixError("Matrix::argmin_rows");
+    std::vector<std::size_t> out(rows_);
+    for (std::size_t i = 0; i < rows_; ++i) {
+        out[i] = arg_best(row_data(i), cols_, 1, [](T a, T b) { return a < b; });
+    }
+    return out;
+}
+
+template <Scalar T>
+std::vector<std::size_t> Matrix<T>::argmax_rows() const {
+    if (cols_ == 0) throw EmptyMatrixError("Matrix::argmax_rows");
+    std::vector<std::size_t> out(rows_);
+    for (std::size_t i = 0; i < rows_; ++i) {
+        out[i] = arg_best(row_data(i), cols_, 1, [](T a, T b) { return a > b; });
+    }
+    return out;
+}
+
+template <Scalar T>
+std::vector<std::size_t> Matrix<T>::argmin_cols() const {
+    if (rows_ == 0) throw EmptyMatrixError("Matrix::argmin_cols");
+    std::vector<std::size_t> out(cols_);
+    for (std::size_t j = 0; j < cols_; ++j) {
+        out[j] = arg_best(data_ + j, rows_, cols_, [](T a, T b) { return a < b; });
+    }
+    return out;
+}
+
+template <Scalar T>
+std::vector<std::size_t> Matrix<T>::argmax_cols() const {
+    if (rows_ == 0) throw EmptyMatrixError("Matrix::argmax_cols");
+    std::vector<std::size_t> out(cols_);
+    for (std::size_t j = 0; j < cols_; ++j) {
+        out[j] = arg_best(data_ + j, rows_, cols_, [](T a, T b) { return a > b; });
+    }
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::var_rows(bool sample) const {
+    if (cols_ == 0) throw EmptyMatrixError("Matrix::var_rows");
+    if (sample && cols_ < 2) throw WrongSizeError("Matrix::var_rows (sample=true)", cols_, 2);
+    Vec<T> out(rows_, uninitialised);
+    for (std::size_t i = 0; i < rows_; ++i) out[i] = line_variance(row_data(i), cols_, 1, sample);
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::var_cols(bool sample) const {
+    if (rows_ == 0) throw EmptyMatrixError("Matrix::var_cols");
+    if (sample && rows_ < 2) throw WrongSizeError("Matrix::var_cols (sample=true)", rows_, 2);
+    Vec<T> out(cols_, uninitialised);
+    for (std::size_t j = 0; j < cols_; ++j) out[j] = line_variance(data_ + j, rows_, cols_, sample);
+    return out;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::std_rows(bool sample) const {
+    Vec<T> v = var_rows(sample);
+    v.apply([](T x) { return std::sqrt(x); });
+    return v;
+}
+
+template <Scalar T>
+Vec<T> Matrix<T>::std_cols(bool sample) const {
+    Vec<T> v = var_cols(sample);
+    v.apply([](T x) { return std::sqrt(x); });
+    return v;
+}
+
+template <Scalar T>
+std::pair<std::size_t, std::size_t> Matrix<T>::argmin() const {
+    if (size() == 0) throw EmptyMatrixError("Matrix::argmin");
+    const std::size_t k = arg_best(data_, size(), 1, [](T a, T b) { return a < b; });
+    return {k / cols_, k % cols_};
+}
+
+template <Scalar T>
+std::pair<std::size_t, std::size_t> Matrix<T>::argmax() const {
+    if (size() == 0) throw EmptyMatrixError("Matrix::argmax");
+    const std::size_t k = arg_best(data_, size(), 1, [](T a, T b) { return a > b; });
+    return {k / cols_, k % cols_};
+}
+
+template <Scalar T>
+Matrix<T>& Matrix<T>::operator+=(T k) noexcept {
+    apply_kernel(data_, size(), [k](T p) { return p + k; });
+    return *this;
+}
+
+template <Scalar T>
+Matrix<T>& Matrix<T>::operator-=(T k) noexcept {
+    apply_kernel(data_, size(), [k](T p) { return p - k; });
+    return *this;
 }
 
 template class Matrix<float>;

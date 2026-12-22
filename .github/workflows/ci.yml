@@ -48,6 +48,7 @@ jobs:
           ./build/cpp/examples/example_float_sum > /dev/null
           ./build/cpp/examples/example_vector_ops > /dev/null
           ./build/cpp/examples/example_matrix_ops > /dev/null
+          ./build/cpp/examples/example_features_tour > /dev/null
           ./build/cpp/examples/example_matmul_bench 128
 
   cpp-sanitizers:
@@ -64,6 +65,24 @@ jobs:
           -DYATRICES_SPEED=THREADS
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  cpp-debug:
+    name: C++ debug bounds checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DYATRICES_BUILD_PYTHON=OFF
+          -DYATRICES_BUILD_EXAMPLES=OFF
+          -DYATRICES_DEBUG=ON
+          -DCMAKE_CXX_FLAGS="-Werror"
       - name: Build
         run: cmake --build build --parallel
       - name: Test

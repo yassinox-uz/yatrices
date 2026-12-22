@@ -264,6 +264,60 @@ Vec<T>& Vec<T>::operator-=(T k) noexcept {
 }
 
 template <Scalar T>
+void Vec<T>::insert(std::size_t i, T value) {
+    if (i > size_) throw IndexError("Vec::insert", i, size_ + 1);
+    if (size_ == capacity_) reallocate(grown_capacity(size_ + 1));
+    std::memmove(data_ + i + 1, data_ + i, (size_ - i) * sizeof(T));
+    data_[i] = value;
+    ++size_;
+}
+
+template <Scalar T>
+void Vec<T>::insert(std::size_t i, const Vec& values) {
+    if (i > size_) throw IndexError("Vec::insert", i, size_ + 1);
+    const std::size_t k = values.size_;
+    if (k == 0) return;
+    if (this == &values) {
+        const Vec copy(values);
+        insert(i, copy);
+        return;
+    }
+    if (size_ + k > capacity_) reallocate(grown_capacity(size_ + k));
+    std::memmove(data_ + i + k, data_ + i, (size_ - i) * sizeof(T));
+    std::memcpy(data_ + i, values.data_, k * sizeof(T));
+    size_ += k;
+}
+
+template <Scalar T>
+void Vec<T>::erase(std::size_t i) {
+    if (i >= size_) throw IndexError("Vec::erase", i, size_);
+    std::memmove(data_ + i, data_ + i + 1, (size_ - i - 1) * sizeof(T));
+    --size_;
+}
+
+template <Scalar T>
+void Vec<T>::erase(std::size_t first, std::size_t last) {
+    check_range("Vec::erase", first, last, size_);
+    if (first == last) return;
+    std::memmove(data_ + first, data_ + last, (size_ - last) * sizeof(T));
+    size_ -= last - first;
+}
+
+template <Scalar T>
+Vec<T>& Vec<T>::operator*=(const Vec& other) {
+    if (other.size_ != size_) throw_size_mismatch("Vec::operator*= (element-wise)", size_, other.size_);
+    for (std::size_t i = 0; i < size_; ++i) data_[i] *= other.data_[i];
+    return *this;
+}
+
+template <Scalar T>
+Vec<T>& Vec<T>::operator/=(const Vec& other) {
+    if (other.size_ != size_) throw_size_mismatch("Vec::operator/= (element-wise)", size_, other.size_);
+    for (std::size_t i = 0; i < size_; ++i) data_[i] /= other.data_[i];
+    return *this;
+}
+
+template <Scalar T>
 T& Vec<T>::at(std::size_t i) {
     if (i >= size_) throw IndexError("Vec::at", i, size_);
     return data_[i];

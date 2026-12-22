@@ -168,4 +168,4 @@ YT_API size_t    yt_mat_to_string(const yt_mat* A, char* buf, size_t capacity);
 }
 #endif
 
-#endif
+#endif //HAt

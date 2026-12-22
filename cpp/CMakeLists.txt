@@ -3,6 +3,10 @@ add_library(YatricesEngine STATIC
     src/vector.cpp
     src/matrix.cpp
     src/products.cpp
+    src/mask.cpp
+    src/vec_tools.cpp
+    src/matrix_tools.cpp
+    src/io.cpp
 )
 add_library(Yatrices::Engine ALIAS YatricesEngine)
 
@@ -14,6 +18,17 @@ set_target_properties(YatricesEngine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 find_package(Threads REQUIRED)
 target_link_libraries(YatricesEngine PUBLIC Threads::Threads)
+
+target_compile_definitions(YatricesEngine PUBLIC
+    YATRICES_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    YATRICES_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    YATRICES_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+)
+
+if(YATRICES_DEBUG)
+    message(STATUS "Yatrices debug bounds checks: ON")
+    target_compile_definitions(YatricesEngine PUBLIC YATRICES_DEBUG)
+endif()
 
 if(YATRICES_SPEED)
     target_compile_definitions(YatricesEngine PUBLIC YATRICES_SPEED=YATRICES_SPEED_${YATRICES_SPEED})

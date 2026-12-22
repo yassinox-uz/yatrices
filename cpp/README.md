@@ -38,6 +38,7 @@ Useful options:
 | `YATRICES_BUILD_EXAMPLES` | `ON` | builds the example programs |
 | `YATRICES_BUILD_PYTHON` | `ON` | builds the Python module with pybind11; skipped with a warning if Python or pybind11 isn't found |
 | `YATRICES_BUILD_CAPI` | `OFF` | builds the plain C interface (`yatrices_c`), for C, `ctypes` and other languages |
+| `YATRICES_DEBUG` | `OFF` | checks the indices of `v[i]`, `A(i, j)` and the row operations (see [Debug mode](#debug-mode)) |
 | `YATRICES_SPEED` | empty | the speed method (see below); empty means the one selected in `src/internal.hpp` |
 
 pybind11 is the default route into Python. To build the module with plain CMake, give CMake pybind11's location:
@@ -78,7 +79,8 @@ The same file has three tuning knobs, also overridable with `-D` on the compiler
 A few things to know:
 
 - every method gives the same answers up to rounding: methods 2 to 5 add numbers in a different order from method 1, so sums of floats can differ in the last digits;
-- `THREADS` does nothing for small arrays, because starting a thread costs more than adding a few thousand numbers;
+- `THREADS` does nothing for small arrays, because waking a thread costs more than adding a few thousand numbers; the helper threads start at the first threaded call and are reused after that;
+- on Linux, a process created by `fork()` after a threaded call hangs at its own first threaded call;
 - with MSVC, `OMP_SIMD` needs `/openmp:experimental`, which CMake adds only when you choose it with `-DYATRICES_SPEED=OMP_SIMD`;
 - the C interface reports the method in use: `yt_speed_method()`.
 
@@ -119,7 +121,7 @@ target_link_libraries(your_program PRIVATE Yatrices::Engine)
 For a quick test without CMake, compile the engine's `.cpp` files along with your own:
 
 ```bash
-g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/vector.cpp cpp/src/matrix.cpp cpp/src/errors.cpp -o my_program
+g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/*.cpp -o my_program
 ```
 
 ## Everything available
@@ -139,6 +141,15 @@ g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/vector.cpp cpp/
 | Floats | `approx_equal(a, b)`, `allclose(x, y)`, `default_tolerance<T>()`, `all_finite()` |
 | Printing | `to_string(v)`, `std::cout << v` |
 | Since 0.0.2 | `ones`, `unit`, `linspace`, `apply`, `argmin`, `argmax`, `prod`, `variance`, `stddev`, `normalise`, `normalised`, `count_nonzero`, `has_nan`, `==`, `!=`, and the free functions `lincomb`, `lerp`, `distance`, `distance1`, `distance_inf`, `cosine_similarity` |
+| Growth | `capacity`, `reserve`, `resize`, `push_back`, `pop_back`, `append`, `clear`, `shrink_to_fit`, `insert`, `erase`, `concat(a, b)` |
+| Slices, as copies | `slice(first, last, step)`, `head(n)`, `tail(n)`, `reversed()`; `reverse()` in place |
+| Views | `v.view()`, `v.view(first, last)` and `A.row(i)` give a `VecView<T>`, a window that owns nothing |
+| Factories | `zeros`, `ones`, `full`, `unit`, `linspace`, `arange`, `random(n, seed, low, high)`, `from_range`, `Vecd(first, last)` |
+| Conversions | `cast<float>()`, `to_std_vector()` |
+| Scalars | `v + k`, `k - v`, `k / v`, `v += k`, `v -= k`; element by element, `v *= w` and `v /= w` |
+| Maths | `abs`, `sqrt`, `exp`, `log`, `square`, `pow`, `clip`, `sign`, `sigmoid`, `softmax`, `log_softmax`, `logsumexp` |
+
+A `VecView<T>` has `sum`, `dot`, `norm2`, `fill`, `scale`, `assign`, `axpy`, `+=`, `-=`, `subview` and `to_vec`.
 
 **`Matrix<T>`** (new in 0.0.2), for `T` = `float` (`Matrixf`) or `double` (`Matrixd`), stored row by row:
 
@@ -154,6 +165,10 @@ g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/vector.cpp cpp/
 | Broadcasting | `add_to_rows`, `subtract_from_rows`, `centre_columns` |
 | Floats and printing | `allclose`, `to_string`, `std::cout << m` |
 | Factories (0.0.7) | `Matrixd::zeros`, `ones`, `full`, `identity`, `diag`, `random`; `A == B`, `A != B` |
+| Rows and columns | `A.row(i)` (a view), `A.col(j)` (a copy), `set_row`, `set_col`, `insert_row`, `insert_col`, `append_row`, `append_col`, `erase_row`, `erase_col` |
+| Blocks | `block(i, j, h, w)` (a copy), `set_block(i, j, B)` |
+| Statistics | `argmin`, `argmax` (a row and a column); `min_rows`, `min_cols`, `max_rows`, `max_cols`, `argmin_rows`, `argmin_cols`, `argmax_rows`, `argmax_cols`, `var_rows`, `var_cols`, `std_rows`, `std_cols` |
+| Scalars | `A += k`, `A -= k` |
 
 **Products** (0.0.7), in `yatrices/products.hpp`, explained in [docs/notions_0.0.7.md](docs/notions_0.0.7.md):
 
@@ -168,7 +183,26 @@ g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/vector.cpp cpp/
 | `gram(A)` | $A^\top A$, one triangle computed |
 | `matrix_power(A, k)` | $A^k$ by repeated squaring |
 
-**Errors**, in `yatrices/errors.hpp`. Each one derives from the standard exception it refines, so catching `std::invalid_argument` still works:
+**New in 0.0.8**
+
+| Header | What's there |
+|---|---|
+| `yatrices/mask.hpp` | `Mask`, one true/false answer per element, with `any`, `all`, `count`, `indices`, `set`, `flip`, `&`, `\|`, `^`, `~` |
+| `yatrices/vec_tools.hpp` | order: `sort`, `sorted`, `argsort`, `unique`, `median`, `percentile`; running: `cumsum`, `cumprod`, `diff`; compare (gives a `Mask`): `less`, `less_equal`, `greater`, `greater_equal`, `equal`, `not_equal`, `isnan`, `isfinite`; pick: `where`, `select`, `assign_where`, `take`, `put`, `find`, `contains`, `count`; maths: `divide`, `maximum`, `minimum`, `floor_divide`, `mod`, `sin`, `cos`, `tan`, `tanh`, `floor`, `ceil`, `round`, `relu` |
+| `yatrices/matrix_tools.hpp` | `hstack`, `vstack`, `hsplit`, `vsplit`; the element-wise maths, comparisons, `where`, `select` and `assign_where` of `Vec`, for matrices; `A + k`, `k - A`, `k / A`; `softmax_rows`, `log_softmax_rows`, `normalise_rows`, `normalise_cols`; `norm_fro`, `norm1`, `norm_inf`, `row_norms`, `col_norms` |
+| `yatrices/io.hpp` | `save_csv`, `load_vec_csv`, `load_matrix_csv` |
+| `yatrices/version.hpp` | `version()` and the `YATRICES_VERSION` macros |
+| `yatrices/vector.hpp` | `insert`, `erase`, `v *= w`, `v /= w` |
+
+`insert`, `erase`, `append_row` and the like can move the data, which leaves older views and pointers dangling, as with `std::vector`.
+
+### Debug mode
+
+`cmake -S . -B build -DYATRICES_DEBUG=ON` makes `v[i]`, `A(i, j)`, `row_data` and the row operations check their indices and throw `IndexError`. It is off by default, and release builds pay nothing.
+
+### Errors
+
+They are declared in `yatrices/errors.hpp`. Each one derives from the standard exception it refines, so catching `std::invalid_argument` still works:
 
 | Error | Derives from | Thrown when |
 |---|---|---|
@@ -183,6 +217,8 @@ g++ -std=c++20 -O2 -pthread -Icpp/include my_program.cpp cpp/src/vector.cpp cpp/
 | `NotSquareError` | `std::invalid_argument` | a square matrix was needed (`trace`, ...) |
 | `RaggedRowsError` | `std::invalid_argument` | a nested list whose rows have different lengths |
 | `EmptyMatrixError` | `std::invalid_argument` | a reduction on an empty matrix |
+| `InvalidArgumentError` | `std::invalid_argument` | a value the operation cannot use (a step of 0, a percentile above 100) |
+| `FileError` | `std::runtime_error` | a CSV file that can't be opened, read or written |
 
 ## Layout
 
@@ -195,4 +231,4 @@ cpp/
 └── examples/           small programs that use the library
 ```
 
-The examples are the best place to start: [`examples/vector_ops.cpp`](examples/vector_ops.cpp) goes through everything a `Vec` can do, [`examples/matrix_ops.cpp`](examples/matrix_ops.cpp) does the same for `Matrix`, [`examples/float_sum.cpp`](examples/float_sum.cpp) shows why adding up floats goes wrong, and [`examples/matmul_bench.cpp`](examples/matmul_bench.cpp) shows what a cache-friendly loop order is worth.
+The examples are the best place to start: [`examples/vector_ops.cpp`](examples/vector_ops.cpp) goes through everything a `Vec` can do, [`examples/matrix_ops.cpp`](examples/matrix_ops.cpp) does the same for `Matrix`, [`examples/features_tour.cpp`](examples/features_tour.cpp) shows what 0.0.8 added, [`examples/float_sum.cpp`](examples/float_sum.cpp) shows why adding up floats goes wrong, and [`examples/matmul_bench.cpp`](examples/matmul_bench.cpp) shows what a cache-friendly loop order is worth.

@@ -2,7 +2,7 @@
 
 These are the next ten things I'm planning to build, roughly in order. Each one leans on the ones before it, so the order matters more than the dates (there aren't any dates).
 
-Every algorithm will come with C++ code, Python bindings, tests against NumPy and, eventually, a short tutorial in `docs/`. The stub files in [`after/cpp/`](after/cpp/) already sketch where each one will live.
+Every algorithm will come with C++ code, Python bindings, tests against NumPy and, eventually, a short tutorial in [`cpp/docs/`](cpp/docs/). The stub files in [`after/cpp/`](after/cpp/) already sketch where each one will live.
 
 | # | Algorithm | What it does | Needs | Difficulty |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ Every algorithm will come with C++ code, Python bindings, tests against NumPy an
 - **7 and 8** lead to the first real application: linear regression, done properly.
 - **9 and 10** open the door to eigenvalues and the SVD, which is where linear algebra gets genuinely interesting, and where PCA comes from.
 
-Items 1 and 2 are explained step by step in [cpp/docs/notions_0.0.7.md](cpp/docs/notions_0.0.7.md). Next up is item 3, the triangular solves.
+Items 1 and 2 are explained step by step in [cpp/docs/notions_0.0.7.md](cpp/docs/notions_0.0.7.md). Next up, for 0.0.9, is item 3, the triangular solves.
 
 ## Engine roadmap: speed and handling
 
@@ -32,15 +32,17 @@ Alongside the algorithms, these are the improvements planned for `Vec`, `Matrix`
 
 | # | Improvement | Why | Difficulty |
 |---|---|---|---|
-| E1 | A small thread pool, started once | THREADS starts new `std::jthread`s on every call, which costs tens of microseconds each time; a pool would make threading pay off on much smaller inputs | ★★★☆☆ |
+| E1 | ✅ A small thread pool, started once | THREADS used to start new `std::jthread`s on every call, which cost tens of microseconds each time; the helper threads now wait between calls, done for 0.0.8 | ★★★☆☆ |
 | E2 | `MatrixView`: a pointer, a shape and a row stride | sub-matrices (`A.block(i, j, h, w)`) without copying, needed by blocked LU, QR and Cholesky | ★★★☆☆ |
 | E3 | Packed micro-kernel for `matmul` | copy panels of `A` and `B` into contiguous buffers and compute a 4 x 8 block of `C` in registers, the method used by OpenBLAS and BLIS; the next 3 to 5 times after blocking | ★★★★★ |
-| E4 | Debug bounds checks | a `YATRICES_DEBUG` switch that makes `v[i]`, `A(i, j)`, `swap_rows` and `row_data` check their indices, at no cost in release builds | ★☆☆☆☆ |
+| E4 | ✅ Debug bounds checks | a `YATRICES_DEBUG` switch that makes `v[i]`, `A(i, j)`, `swap_rows` and `row_data` check their indices, at no cost in release builds, done for 0.0.8 | ★☆☆☆☆ |
 | E5 | Pairwise or Kahan summation as an option | smaller rounding error in `sum`, `dot` and `mean` on long vectors (see `examples/float_sum.cpp`) | ★★☆☆☆ |
-| E6 | `Matrix` element-wise maths | `abs`, `sqrt`, `exp`, `log`, `clip` for matrices, sharing the `Vec` kernels | ★☆☆☆☆ |
-| E7 | Growth in Python, made safe | `push_back` and `resize` for Python `Vec`, refused while a NumPy array or a view is borrowing the memory (an export counter) | ★★★☆☆ |
+| E6 | ✅ `Matrix` element-wise maths | `abs`, `sqrt`, `exp`, `log`, `clip` and more for matrices, done for 0.0.8 | ★☆☆☆☆ |
+| E7 | Growth in Python, made safe | `push_back`, `insert` and `erase` for Python `Vec`, `append_row` and the like for `Matrix`, refused while a NumPy array or a view is borrowing the memory (an export counter); since 0.0.8, `inserted`, `appended` and `erased` return new objects instead | ★★★☆☆ |
 | E8 | Expression templates | `a + b * 2.0 - c` evaluated in one pass with no temporaries, by building the expression as a type and computing it on assignment | ★★★★☆ |
 | E9 | Fixed-size `Matrix<T, M, N>` | 2 x 2, 3 x 3 and 4 x 4 matrices on the stack, unrolled at compile time, for geometry and graphics | ★★★☆☆ |
+| E10 | Speed methods for the 0.0.8 tools | comparisons, `sin`, `floor`, `maximum` and the others are plain loops; running them through the kernels would let them use SIMD and threads (`v < 0.5` is about 2 times slower than NumPy) | ★★☆☆☆ |
+| E11 | A thread pool that survives `fork()` | on Linux, with THREADS, a forked process hangs at its first threaded call | ★★★☆☆ |
 
 ## What happens after that
 

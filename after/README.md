@@ -1,12 +1,23 @@
 # after/
 
-Files for everything that comes after release 0.0.1.
+Files for what comes next.
 
-Every file here is a **stub**: comments only. Each one lists the concepts that belong in it,
-in the order to write them, with a suggested signature. Nothing in this folder is compiled,
-so it cannot break the build.
+Every file here is a **stub**: an empty file that reserves a name and a place. The tables below
+say which subject belongs in each one. Nothing in this folder is compiled, so it cannot break
+the build.
 
 Item numbers refer to my concept roadmap, `why_I_do_this.pdf` (version 4, 400 concepts). That PDF is kept on my computer and is not in the repository.
+
+Some subjects have already begun in the library, although their stubs stay here for the items that are left:
+
+| Stub | Already in the library |
+|---|---|
+| `products` | `yatrices/products.hpp` (0.0.7) |
+| `factories`, `random` | static functions of `Vec` and `Matrix` (0.0.7) |
+| `io` | CSV files in `yatrices/io.hpp` (0.0.8); `.npy` and Matrix Market are left |
+| `norms` | `norm_fro`, `norm1`, `norm_inf`, `row_norms`, `col_norms` in `yatrices/matrix_tools.hpp` (0.0.8) |
+| `parallel` | the thread pool in `cpp/src/internal.hpp` (0.0.8) |
+| `views` | `VecView` (0.0.7), `hstack` and `vstack` (0.0.8); `MatrixView` is left |
 
 ## When a stub becomes real
 

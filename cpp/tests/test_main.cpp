@@ -589,6 +589,259 @@ void test_products() {
     CHECK_THROWS(matrix_power(A, 2), NotSquareError);
 }
 
+template <typename T>
+void test_vec_tools() {
+    using V = Vec<T>;
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+
+    // insert / erase
+    V v{1, 2, 3};
+    v.insert(0, T(0));
+    v.insert(4, T(4));
+    CHECK((v == V{0, 1, 2, 3, 4}));
+    v.insert(2, V{9, 9});
+    CHECK((v == V{0, 1, 9, 9, 2, 3, 4}));
+    v.insert(1, v);  // inserting a vector into itself must not read freed memory
+    CHECK(v.size() == 14 && v[1] == T(0) && v[7] == T(4) && v[8] == T(1));
+    v = V{0, 1, 2, 3, 4};
+    v.erase(0);
+    CHECK((v == V{1, 2, 3, 4}));
+    v.erase(1, 3);
+    CHECK((v == V{1, 4}));
+    CHECK_THROWS(v.erase(2), IndexError);
+    CHECK_THROWS(v.insert(3, T(1)), IndexError);
+    CHECK_THROWS(v.erase(1, 5), InvalidArgumentError);
+
+    // element-wise in place
+    V a{2, 4, 6};
+    a *= V{1, 2, 3};
+    CHECK((a == V{2, 8, 18}));
+    a /= V{2, 8, 9};
+    CHECK((a == V{1, 1, 2}));
+    CHECK_THROWS(a *= V{1}, SizeMismatchError);
+
+    // ordering
+    V s{3, nan, -1, 2, -1};
+    CHECK((sorted(V{3, -1, 2}) == V{-1, 2, 3}));
+    CHECK((sorted(V{3, -1, 2}, true) == V{3, 2, -1}));
+    const V ss = sorted(s);
+    CHECK(ss[0] == T(-1) && ss[3] == T(3) && std::isnan(ss[4]));
+    CHECK((argsort(V{3, 1, 2}) == std::vector<std::size_t>{1, 2, 0}));
+    CHECK((argsort(V{1, 1, 0}) == std::vector<std::size_t>{2, 0, 1}));  // stable
+    CHECK((cumsum(V{1, 2, 3}) == V{1, 3, 6}));
+    CHECK((cumprod(V{1, 2, 3}) == V{1, 2, 6}));
+    CHECK((diff(V{1, 4, 9}) == V{3, 5}));
+    CHECK(diff(V{1}).empty());
+    CHECK((unique(V{3, 1, 3, 2, 1}) == V{1, 2, 3}));
+    CHECK(unique(V{nan, 1, nan}).size() == 2);
+    CHECK(close(median(V{5, 1, 3}), T(3)));
+    CHECK(close(median(V{4, 1, 3, 2}), T(2.5)));
+    CHECK(close(percentile(V{1, 2, 3, 4, 5}, 25), T(2)));
+    CHECK(close(percentile(V{10, 20}, 30), T(13)));
+    CHECK_THROWS(median(V()), EmptyVectorError);
+    CHECK_THROWS(percentile(V{1}, 101), InvalidArgumentError);
+
+    // comparing and picking
+    const V x{1, 5, 3};
+    const Mask big = greater(x, T(2));
+    CHECK((big == Mask{false, true, true}));
+    CHECK(big.count() == 2 && big.any() && !big.all());
+    CHECK((less(x, V{2, 2, 2}) == Mask{true, false, false}));
+    CHECK(((big & less(x, T(4))) == Mask{false, false, true}));
+    CHECK(((~big) == Mask{true, false, false}));
+    CHECK((select(x, big) == V{5, 3}));
+    CHECK((where(big, x, T(0)) == V{0, 5, 3}));
+    CHECK((where(big, T(9), x) == V{1, 9, 9}));
+    CHECK((where(big, x, V{7, 7, 7}) == V{7, 5, 3}));
+    V y = x;
+    assign_where(y, big, T(-1));
+    CHECK((y == V{1, -1, -1}));
+    assign_where(y, big, V{8, 9});
+    CHECK((y == V{1, 8, 9}));
+    CHECK_THROWS(assign_where(y, big, V{1}), SizeMismatchError);
+    CHECK_THROWS(select(x, Mask{true}), SizeMismatchError);
+    CHECK((take(x, {2, 0, 0}) == V{3, 1, 1}));
+    CHECK_THROWS(take(x, {3}), IndexError);
+    y = x;
+    put(y, {0, 2}, T(0));
+    CHECK((y == V{0, 5, 0}));
+    put(y, {0, 2}, V{4, 6});
+    CHECK((y == V{4, 5, 6}));
+    CHECK(find(x, T(3)) == 2 && find(x, T(4)) == npos);
+    CHECK(contains(x, T(5)) && !contains(x, T(6)));
+    CHECK(count(V{1, 2, 1}, T(1)) == 2);
+    CHECK((isnan(V{1, nan}) == Mask{false, true}));
+    CHECK((isfinite(V{1, nan}) == Mask{true, false}));
+
+    // element by element
+    CHECK((divide(V{6, 9}, V{3, 3}) == V{2, 3}));
+    CHECK((maximum(V{1, 5}, V{3, 2}) == V{3, 5}));
+    CHECK((minimum(V{1, 5}, T(2)) == V{1, 2}));
+    CHECK((floor_divide(V{7, -7}, T(2)) == V{3, -4}));
+    CHECK((mod(V{7, -7}, T(3)) == V{1, 2}));
+    CHECK((mod(V{7}, T(-3)) == V{-2}));
+    CHECK(((T(12) / V{3, 4}) == V{4, 3}));
+    CHECK((relu(V{-1, 0, 2}) == V{0, 0, 2}));
+    CHECK((floor(V{1.5, -1.5}) == V{1, -2}));
+    CHECK((ceil(V{1.5, -1.5}) == V{2, -1}));
+    CHECK((round(V{2.5, -2.5}) == V{3, -3}));
+    CHECK(close(round(V{3.14159}, 2)[0], T(3.14)));
+    CHECK(close(sin(V{0})[0], T(0)) && close(cos(V{0})[0], T(1)));
+    CHECK(close(tanh(V{0})[0], T(0)) && close(tan(V{0})[0], T(0)));
+
+    // ranges algorithms work on Vec, because begin() and end() are plain pointers
+    V r{3, 1, 2};
+    std::ranges::sort(r);
+    CHECK((r == V{1, 2, 3}));
+}
+
+template <typename T>
+void test_matrix_tools() {
+    using M = Matrix<T>;
+    using V = Vec<T>;
+    const T nan = std::numeric_limits<T>::quiet_NaN();
+
+    M A{{1, 2, 3}, {4, 5, 6}};
+    CHECK((A.block(0, 1, 2, 2) == M{{2, 3}, {5, 6}}));
+    CHECK(A.block(1, 3, 1, 0).size() == 0);
+    CHECK_THROWS(A.block(1, 1, 2, 1), InvalidArgumentError);
+    M B = A;
+    B.set_block(0, 1, M{{0, 0}});
+    CHECK((B == M{{1, 0, 0}, {4, 5, 6}}));
+    B.set_row(1, V{7, 8, 9});
+    B.set_col(0, V{-1, -2});
+    CHECK((B == M{{-1, 0, 0}, {-2, 8, 9}}));
+    CHECK_THROWS(B.set_row(0, V{1}), WrongSizeError);
+    CHECK_THROWS(B.set_col(3, V{1, 2}), IndexError);
+
+    M C = A;
+    C.insert_row(1, V{0, 0, 0});
+    CHECK((C == M{{1, 2, 3}, {0, 0, 0}, {4, 5, 6}}));
+    C.erase_row(1);
+    CHECK((C == A));
+    C.insert_col(0, V{9, 9});
+    CHECK((C == M{{9, 1, 2, 3}, {9, 4, 5, 6}}));
+    C.erase_col(0);
+    CHECK((C == A));
+    C.append_row(V{7, 8, 9});
+    C.append_col(V{0, 0, 0});
+    CHECK((C == M{{1, 2, 3, 0}, {4, 5, 6, 0}, {7, 8, 9, 0}}));
+    M empty;
+    empty.append_row(V{1, 2});
+    CHECK((empty == M{{1, 2}}));
+    CHECK_THROWS(C.erase_row(3), IndexError);
+    CHECK_THROWS(C.insert_row(0, V{1}), WrongSizeError);
+
+    const M S{{3, 1, 2}, {0, 9, -4}};
+    CHECK((S.min_rows() == V{1, -4}));
+    CHECK((S.max_rows() == V{3, 9}));
+    CHECK((S.min_cols() == V{0, 1, -4}));
+    CHECK((S.max_cols() == V{3, 9, 2}));
+    CHECK((S.argmin_rows() == std::vector<std::size_t>{1, 2}));
+    CHECK((S.argmax_cols() == std::vector<std::size_t>{0, 1, 0}));
+    CHECK((S.argmax() == std::pair<std::size_t, std::size_t>{1, 1}));
+    CHECK((S.argmin() == std::pair<std::size_t, std::size_t>{1, 2}));
+    CHECK(allclose(M{{1, 3}, {2, 4}}.var_rows(false), V{1, 1}));
+    CHECK(allclose(M{{1, 3}, {3, 7}}.var_cols(true), V{2, 8}));
+    CHECK(allclose(M{{1, 3}, {3, 7}}.std_cols(false), V{1, 2}));
+    CHECK_THROWS(M(1, 3).var_cols(true), WrongSizeError);
+    CHECK_THROWS(M(0, 3).argmax(), EmptyMatrixError);
+
+    CHECK((hstack(std::vector<M>{M{{1}, {2}}, M{{3, 4}, {5, 6}}}) == M{{1, 3, 4}, {2, 5, 6}}));
+    CHECK((vstack(std::vector<M>{M{{1, 2}}, M{{3, 4}}}) == M{{1, 2}, {3, 4}}));
+    CHECK_THROWS(hstack(std::vector<M>{M(1, 1), M(2, 1)}), ShapeMismatchError);
+    CHECK_THROWS(vstack(std::vector<M>{M(1, 1), M(1, 2)}), ShapeMismatchError);
+    const auto [left, right] = hsplit(A, 1);
+    CHECK((left == M{{1}, {4}}) && (right == M{{2, 3}, {5, 6}}));
+    const auto [top, bottom] = vsplit(A, 2);
+    CHECK((top == A) && bottom.rows() == 0 && bottom.cols() == 3);
+
+    CHECK((abs(M{{-1, 2}}) == M{{1, 2}}));
+    CHECK((relu(M{{-1, 2}}) == M{{0, 2}}));
+    CHECK((clip(M{{-5, 5}}, -1, 1) == M{{-1, 1}}));
+    CHECK((sign(M{{-5, 0, 5}}) == M{{-1, 0, 1}}));
+    CHECK((square(M{{3}}) == M{{9}}) && (sqrt(M{{9}}) == M{{3}}));
+    CHECK((round(M{{1.26}}, 1) == M{{T(1.3)}}) || close(round(M{{1.26}}, 1)(0, 0), T(1.3)));
+    CHECK((divide(M{{6, 8}}, M{{2, 4}}) == M{{3, 2}}));
+    CHECK((maximum(M{{1, 5}}, M{{3, 2}}) == M{{3, 5}}));
+    CHECK((minimum(M{{1, 5}}, M{{3, 2}}) == M{{1, 2}}));
+    CHECK(((A + T(1)) == M{{2, 3, 4}, {5, 6, 7}}));
+    CHECK(((T(1) - A) == M{{0, -1, -2}, {-3, -4, -5}}));
+    CHECK(((T(12) / M{{3, 4}}) == M{{4, 3}}));
+    M D = A;
+    D += T(1);
+    D -= T(2);
+    CHECK((D == A - T(1)));
+
+    const M P = softmax_rows(M{{0, 0}, {1000, 1000}});
+    CHECK(allclose(P, M{{0.5, 0.5}, {0.5, 0.5}}));
+    CHECK(allclose(exp(log_softmax_rows(M{{1, 2, 3}})), softmax_rows(M{{1, 2, 3}})));
+    M N{{3, 4}, {0, 0}};
+    normalise_rows(N);
+    CHECK(allclose(N, M{{0.6, 0.8}, {0, 0}}));
+    M K{{3, 0}, {4, 0}};
+    normalise_cols(K);
+    CHECK(allclose(K, M{{0.6, 0}, {0.8, 0}}));
+
+    const M Q{{1, -2}, {-3, 4}};
+    CHECK(close(norm_fro(Q), std::sqrt(T(30))));
+    CHECK(close(norm1(Q), T(6)));
+    CHECK(close(norm_inf(Q), T(7)));
+    CHECK(allclose(row_norms(M{{3, 4}}), V{5}));
+    CHECK(allclose(col_norms(M{{3}, {4}}), V{5}));
+
+    const Mask m = greater(A, T(3));
+    CHECK(m.ndim() == 2 && m.rows() == 2 && m.cols() == 3 && m.count() == 3);
+    CHECK((select(A, m) == V{4, 5, 6}));
+    CHECK((where(m, A, T(0)) == M{{0, 0, 0}, {4, 5, 6}}));
+    CHECK((where(m, A, -A) == M{{-1, -2, -3}, {4, 5, 6}}));
+    M E = A;
+    assign_where(E, less_equal(E, T(2)), T(0));
+    CHECK((E == M{{0, 0, 3}, {4, 5, 6}}));
+    CHECK(equal(A, A).all() && !not_equal(A, A).any());
+    CHECK(isnan(M{{1, nan}}).count() == 1 && isfinite(M{{1, nan}}).count() == 1);
+    CHECK_THROWS(select(A, Mask(6)), ShapeMismatchError);
+    CHECK_THROWS(less(A, M(1, 1)), ShapeMismatchError);
+    CHECK_THROWS((m & Mask(2, 2, true)), ShapeMismatchError);
+
+    // the Matrix iterators are plain pointers too
+    M R{{3, 1}, {2, 0}};
+    std::ranges::sort(R);
+    CHECK((R == M{{0, 1}, {2, 3}}));
+}
+
+template <typename T>
+void test_io() {
+    const Vec<T> v{1.5, -2.25, T(1) / T(3)};
+    const Matrix<T> A{{1, 2, 3}, {T(0.1), -5, 1e-7}};
+    save_csv(v, "yatrices_test_v.csv");
+    save_csv(A, "yatrices_test_A.csv");
+    CHECK((load_vec_csv<T>("yatrices_test_v.csv") == v));
+    CHECK((load_matrix_csv<T>("yatrices_test_A.csv") == A));
+    CHECK_THROWS(load_vec_csv<T>("no_such_file_here.csv"), FileError);
+    std::remove("yatrices_test_v.csv");
+    std::remove("yatrices_test_A.csv");
+}
+
+void test_engine_extras() {
+    CHECK(version() == std::to_string(version_major) + "." + std::to_string(version_minor) + "." +
+                           std::to_string(version_patch));
+    CHECK(YATRICES_VERSION == version_major * 10000 + version_minor * 100 + version_patch);
+#ifdef YATRICES_DEBUG
+    Vec<double> v{1, 2};
+    CHECK_THROWS(v[2], IndexError);
+    Matrix<double> A(2, 2);
+    CHECK_THROWS(A(0, 2), IndexError);
+    CHECK_THROWS(A.swap_rows(0, 5), IndexError);
+#endif
+    // Big enough to be split into parts when the THREADS method is selected,
+    // and run many times to exercise the pool.
+    const Vec<double> big = Vec<double>::ones(1 << 20);
+    bool all_good = true;
+    for (int k = 0; k < 50; ++k) all_good = all_good && big.sum() == double(1 << 20);
+    CHECK(all_good);
+}
+
 }
 
 int main() {
@@ -618,6 +871,13 @@ int main() {
     test_products<float>();
     test_printing();
     test_errors_messages();
+    test_vec_tools<double>();
+    test_vec_tools<float>();
+    test_matrix_tools<double>();
+    test_matrix_tools<float>();
+    test_io<double>();
+    test_io<float>();
+    test_engine_extras();
 
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

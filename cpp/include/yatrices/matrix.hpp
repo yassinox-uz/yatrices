@@ -9,6 +9,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "yatrices/vector.hpp"
 
@@ -51,15 +52,30 @@ public:
     void reshape(std::size_t m, std::size_t n);
     [[nodiscard]] Vec<T> flatten() const;
 
-    T&       operator()(std::size_t i, std::size_t j) noexcept       { return data_[i * cols_ + j]; }
-    const T& operator()(std::size_t i, std::size_t j) const noexcept { return data_[i * cols_ + j]; }
+    T& operator()(std::size_t i, std::size_t j) YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_AXIS("Matrix()", "row", i, rows_);
+        YATRICES_CHECK_AXIS("Matrix()", "column", j, cols_);
+        return data_[i * cols_ + j];
+    }
+    const T& operator()(std::size_t i, std::size_t j) const YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_AXIS("Matrix()", "row", i, rows_);
+        YATRICES_CHECK_AXIS("Matrix()", "column", j, cols_);
+        return data_[i * cols_ + j];
+    }
     T&       at(std::size_t i, std::size_t j);
     const T& at(std::size_t i, std::size_t j) const;
 
     T*       data() noexcept       { return data_; }
     const T* data() const noexcept { return data_; }
-    T*       row_data(std::size_t i) noexcept       { return data_ + i * cols_; }
-    const T* row_data(std::size_t i) const noexcept { return data_ + i * cols_; }
+    // row_data(rows()) is allowed: it is the end pointer, one past the last row.
+    T* row_data(std::size_t i) YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_AXIS("Matrix::row_data", "row", i, rows_ + 1);
+        return data_ + i * cols_;
+    }
+    const T* row_data(std::size_t i) const YATRICES_INDEX_NOEXCEPT {
+        YATRICES_CHECK_AXIS("Matrix::row_data", "row", i, rows_ + 1);
+        return data_ + i * cols_;
+    }
     T*       begin() noexcept       { return data_; }
     T*       end() noexcept         { return data_ + size(); }
     const T* begin() const noexcept { return data_; }
@@ -91,9 +107,9 @@ public:
     [[nodiscard]] VecView<const T> row(std::size_t i) const;
     [[nodiscard]] Vec<T>           col(std::size_t j) const;
 
-    void swap_rows(std::size_t i, std::size_t j) noexcept;
-    void scale_row(std::size_t i, T alpha) noexcept;
-    void add_row_multiple(std::size_t target, std::size_t source, T alpha) noexcept;
+    void swap_rows(std::size_t i, std::size_t j) YATRICES_INDEX_NOEXCEPT;
+    void scale_row(std::size_t i, T alpha) YATRICES_INDEX_NOEXCEPT;
+    void add_row_multiple(std::size_t target, std::size_t source, T alpha) YATRICES_INDEX_NOEXCEPT;
 
     [[nodiscard]] T sum() const noexcept;
     [[nodiscard]] T mean() const;
@@ -106,6 +122,42 @@ public:
     [[nodiscard]] Vec<T> sum_cols() const;
     [[nodiscard]] Vec<T> mean_rows() const;
     [[nodiscard]] Vec<T> mean_cols() const;
+
+    // ---- Pieces ----------------------------------------------------------------------
+    // A copy of the h x w block whose top-left corner is (i, j).
+    [[nodiscard]] Matrix block(std::size_t i, std::size_t j, std::size_t h, std::size_t w) const;
+    // Overwrite the block whose top-left corner is (i, j) with B.
+    void set_block(std::size_t i, std::size_t j, const Matrix& B);
+    void set_row(std::size_t i, const Vec<T>& values);
+    void set_col(std::size_t j, const Vec<T>& values);
+
+    // ---- Growing and shrinking (each one copies the matrix once) ---------------------
+    void insert_row(std::size_t i, const Vec<T>& values);
+    void insert_col(std::size_t j, const Vec<T>& values);
+    void append_row(const Vec<T>& values) { insert_row(rows_, values); }
+    void append_col(const Vec<T>& values) { insert_col(cols_, values); }
+    void erase_row(std::size_t i);
+    void erase_col(std::size_t j);
+
+    // ---- One answer per row or per column --------------------------------------------
+    [[nodiscard]] Vec<T> min_rows() const;
+    [[nodiscard]] Vec<T> min_cols() const;
+    [[nodiscard]] Vec<T> max_rows() const;
+    [[nodiscard]] Vec<T> max_cols() const;
+    [[nodiscard]] std::vector<std::size_t> argmin_rows() const;
+    [[nodiscard]] std::vector<std::size_t> argmin_cols() const;
+    [[nodiscard]] std::vector<std::size_t> argmax_rows() const;
+    [[nodiscard]] std::vector<std::size_t> argmax_cols() const;
+    [[nodiscard]] Vec<T> var_rows(bool sample = true) const;
+    [[nodiscard]] Vec<T> var_cols(bool sample = true) const;
+    [[nodiscard]] Vec<T> std_rows(bool sample = true) const;
+    [[nodiscard]] Vec<T> std_cols(bool sample = true) const;
+    // (row, column) of the smallest / largest element; the first NaN wins.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> argmin() const;
+    [[nodiscard]] std::pair<std::size_t, std::size_t> argmax() const;
+
+    Matrix& operator+=(T k) noexcept;
+    Matrix& operator-=(T k) noexcept;
 
 private:
     T* data_ = nullptr;

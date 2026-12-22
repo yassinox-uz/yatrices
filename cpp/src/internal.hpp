@@ -40,7 +40,12 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <condition_variable>
+#include <deque>
+#include <latch>
+#include <mutex>
 #include <thread>
+#include <vector>
 #include <type_traits>
 #include <utility>
 
@@ -144,6 +149,84 @@ inline unsigned thread_parts(std::size_t work) noexcept {
     }
 }
 
+// A small thread pool, started once (roadmap E1).
+//
+// Before: every threaded call created and joined fresh std::jthreads, which costs tens of
+// microseconds each time. Now the helper threads are created the first time they are needed
+// and then wait for work, so a threaded call only pays for a lock and a wake-up.
+//
+// The pool is created with new and never deleted on purpose: on Windows, joining threads
+// while a DLL (the Python module) is being unloaded can hang the process.
+class ThreadPool {
+public:
+    struct Task {
+        void (*call)(void* fn, unsigned part, std::size_t lo, std::size_t hi) noexcept;
+        void* fn;
+        unsigned part;
+        std::size_t lo;
+        std::size_t hi;
+        std::latch* done;
+    };
+
+    explicit ThreadPool(unsigned helpers) {
+        workers_.reserve(helpers);
+        for (unsigned k = 0; k < helpers; ++k) {
+            try {
+                workers_.emplace_back([this] { work(); });
+            } catch (...) {
+                break;  // fewer helpers than asked: the caller still does its own part
+            }
+        }
+    }
+
+    ThreadPool(const ThreadPool&) = delete;
+    ThreadPool& operator=(const ThreadPool&) = delete;
+
+    [[nodiscard]] std::size_t helpers() const noexcept { return workers_.size(); }
+
+    // Queues a task. Returns false (and queues nothing) if memory runs out, so the caller can
+    // run that part itself.
+    bool submit(const Task& t) noexcept {
+        try {
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                queue_.push_back(t);
+            }
+            wake_.notify_one();
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    static ThreadPool& instance() {
+        static ThreadPool* pool = new ThreadPool(
+            std::min(kMaxThreads, std::max(1u, std::thread::hardware_concurrency())) - 1);
+        return *pool;
+    }
+
+private:
+    void work() noexcept {
+        tl_inside_part = true;  // a helper never splits its own part again
+        for (;;) {
+            Task t;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                wake_.wait(lock, [this] { return !queue_.empty(); });
+                t = queue_.front();
+                queue_.pop_front();
+            }
+            t.call(t.fn, t.part, t.lo, t.hi);
+            t.done->count_down();
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    std::deque<Task> queue_;
+    std::vector<std::thread> workers_;
+};
+
 template <typename Fn>
 void run_parts(std::size_t n, unsigned parts, Fn&& fn) noexcept {
     if (parts <= 1) {
@@ -153,25 +236,44 @@ void run_parts(std::size_t n, unsigned parts, Fn&& fn) noexcept {
     std::size_t chunk = (n + parts - 1) / parts;
     chunk = (chunk + 15) / 16 * 16;
 
-    std::array<std::jthread, kMaxThreads> helpers;
+    using F = std::remove_reference_t<Fn>;
+    auto call = [](void* f, unsigned p, std::size_t lo, std::size_t hi) noexcept {
+        (*static_cast<F*>(f))(p, lo, hi);
+    };
+
+    ThreadPool* pool = nullptr;
+    try {
+        pool = &ThreadPool::instance();
+    } catch (...) {
+        pool = nullptr;
+    }
+
+    // Count the parts that really have work, so the latch knows how many to wait for.
+    unsigned helpers_used = 0;
     for (unsigned p = 1; p < parts; ++p) {
         const std::size_t lo = std::min(n, p * chunk);
+        if (lo == std::min(n, lo + chunk)) break;
+        ++helpers_used;
+    }
+
+    std::latch done(static_cast<std::ptrdiff_t>(helpers_used));
+    for (unsigned p = 1; p <= helpers_used; ++p) {
+        const std::size_t lo = std::min(n, p * chunk);
         const std::size_t hi = std::min(n, lo + chunk);
-        if (lo == hi) break;
-        try {
-            helpers[p] = std::jthread([&fn, p, lo, hi] {
-                tl_inside_part = true;
-                fn(p, lo, hi);
-            });
-        } catch (...) {
+        const bool queued = pool != nullptr && pool->helpers() != 0 &&
+                            pool->submit({call, const_cast<void*>(static_cast<const void*>(std::addressof(fn))),
+                                          p, lo, hi, &done});
+        if (!queued) {
             const bool was = std::exchange(tl_inside_part, true);
             fn(p, lo, hi);
             tl_inside_part = was;
+            done.count_down();
         }
     }
     const bool was = std::exchange(tl_inside_part, true);
     fn(0u, std::size_t{0}, std::min(n, chunk));
     tl_inside_part = was;
+    done.wait();
 }
 
 template <typename Fn>
