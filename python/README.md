@@ -1,6 +1,8 @@
 # yatricespy (Python library)
 
-The Python front end of YatricesEngine. Every function runs in the C++ engine in `../cpp`; Python only passes the call along.
+The Python front end of Yatrices: vectors, matrices, masks and matrix products. The work is done by the [C++ engine](../cpp/README.md); Python only passes the call along.
+
+This page covers installing and using the package. What each function does, and when it raises, is in the reference pages below.
 
 ## Installing
 
@@ -44,20 +46,7 @@ x[1] = 10.0
 list(x), x.tolist()        # back to a plain list
 ```
 
-There are two vector types, matching the C++ ones:
-
-| Python | C++ | Values |
-|---|---|---|
-| `yt.Vec` (also `yt.Vecd`) | `Vec<double>` / `Vecd` | 64-bit floats, like NumPy's default |
-| `yt.Vecf` | `Vec<float>` / `Vecf` | 32-bit floats: half the memory, fewer digits |
-
-You can't mix them: `yt.Vec([1]) + yt.Vecf([1])` raises a `TypeError`.
-
-A longer tour is in [`examples/vector_tour.py`](examples/vector_tour.py).
-
 ### Matrices
-
-Since 0.0.4, the engine's `Matrix` is available from Python too.
 
 ```python
 A = yt.Matrix([[1, 2, 3],
@@ -75,20 +64,7 @@ A.tolist()                   # back to a list of rows
 
 Every row must have the same length: `yt.Matrix([[1, 2], [3]])` raises `yt.RaggedRowsError`. A NumPy 2-D array works as the list of rows, too: `yt.Matrix(np.eye(3))`.
 
-| Python | C++ | Values |
-|---|---|---|
-| `yt.Matrix` (also `yt.Matrixd`) | `Matrix<double>` / `Matrixd` | 64-bit floats |
-| `yt.Matrixf` | `Matrix<float>` / `Matrixf` | 32-bit floats |
-
-As with vectors, the two can't be mixed, and a `Matrix` only works with a `Vec` (a `Matrixf` with a `Vecf`).
-
-`A @ B` and `A @ x` are the matrix products, since 0.0.7.
-
-A longer tour is in [`examples/matrix_tour.py`](examples/matrix_tour.py).
-
 ### Masks, slices and files
-
-New in 0.0.8:
 
 ```python
 v = yt.Vec([5, 1, 4])
@@ -127,148 +103,68 @@ A.erased_row(0)              # [[3, 4]]
 
 Each call copies everything, so to build a long vector, fill a Python list first and make one `Vec` at the end.
 
-More in [`examples/features_tour.py`](examples/features_tour.py); the type stub describes every function.
+Longer tours: [vectors](examples/vector_tour.py), [matrices](examples/matrix_tour.py) and [the 0.0.8 features](examples/features_tour.py).
 
-## Everything available
+## Reference
 
-**Methods on `Vec` and `Vecf`**
-
-| Method | Result |
+| Page | What it covers |
 |---|---|
-| `size()`, `len(v)`, `empty()` | number of elements; whether there are none |
-| `v[i]`, `v[i] = value` | read or write one element (`-1` is the last) |
-| `tolist()`, `copy()` | a plain list; an independent copy |
-| `fill(value)`, `scale(alpha)` | set every element; multiply every element (in place) |
-| `axpy(alpha, x)` | `v += alpha * x` (in place) |
-| `dot(other)`, `v @ other` | dot product |
-| `norm1()`, `norm2()`, `norm_inf()` | sum of absolute values; length; largest absolute value |
-| `sum()`, `mean()`, `min()`, `max()` | the usual reductions |
-| `prod()`, `variance()`, `stddev()` | product; variance; standard deviation |
-| `argmin()`, `argmax()` | position of the smallest or largest element |
-| `count_nonzero()`, `has_nan()` | how many elements aren't 0; whether there is a NaN |
-| `all_finite()` | `False` if anything is NaN or infinite |
-| `normalise()`, `normalised()` | give the vector length 1, in place or as a copy |
-| `v[a:b:c]`, `head(n)`, `tail(n)`, `reversed()` | copies of a part, or of the whole in reverse order |
-| `reverse()`, `sort()` | in place |
-| `argsort()`, `cumsum()`, `cumprod()` | positions that sort the vector; running sum; running product |
-| `inserted(i, x)`, `appended(x)`, `erased(i)`, `erased(start, stop)` | a new, longer or shorter vector |
-| `view()`, `view(start, stop)` | a `VecView`: a window that shares the memory |
-| `astype("float32")` | convert to `Vecf` (or back to `Vec`) |
-| `Vec.zeros`, `ones`, `full`, `unit`, `linspace`, `arange`, `random` | ready-made vectors |
-| `Vec.dtype`, `Vec.default_tolerance()` | `"float64"`; the tolerance `allclose` uses by default |
+| [Vec](docs/vec.md) | `Vec`, `Vecf`, and the views `VecView`, `VecViewf` |
+| [Matrix](docs/matrix.md) | `Matrix`, `Matrixf` |
+| [Mask](docs/mask.md) | true/false answers, and choosing elements with them |
+| [Functions](docs/functions.md) | everything called as `yt.something(...)` |
+| [NumPy, files and errors](docs/numpy_files_errors.md) | sharing memory with NumPy, pickle, CSV, the version, the errors |
 
-**Methods on `Matrix` and `Matrixf`**
+## Types
 
-| Method | Result |
-|---|---|
-| `shape`, `rows()`, `cols()`, `size()`, `len(A)` | `(rows, cols)`; rows; columns; `rows * cols`; rows |
-| `empty()`, `is_square()` | whether there are no elements; whether `rows == cols` |
-| `A[i, j]`, `A[i, j] = value` | read or write one element (`-1` is the last row or column) |
-| `tolist()`, `flatten()`, `copy()` | a list of rows; every element in a `Vec`, row after row; an independent copy |
-| `reshape(rows, cols)` | change the shape in place, keeping the number of elements |
-| `fill(value)`, `scale(alpha)`, `apply(f)` | set every element; multiply every element; replace each `x` by `f(x)` (all in place) |
-| `transposed()`, `A.T` | a new matrix with rows and columns swapped |
-| `transpose_in_place()` | the same without a copy (square matrices only) |
-| `trace()` | sum of the main diagonal (square matrices only) |
-| `diagonal(k=0)`, `set_diagonal(d, k=0)` | read or overwrite a diagonal: `0` is the main one, `k > 0` above, `k < 0` below |
-| `swap_rows(i, j)`, `scale_row(i, alpha)`, `add_row_multiple(target, source, alpha)` | the three elementary row operations, in place |
-| `sum()`, `mean()`, `min()`, `max()`, `max_abs()` | reductions over every element |
-| `sum_rows()`, `sum_cols()`, `mean_rows()`, `mean_cols()` | one result per row or per column, as a vector |
-| `argmin()`, `argmax()` | the `(row, column)` of the smallest or largest element |
-| `min_rows()`, `max_rows()`, `argmin_rows()`, `argmax_rows()`, `var_rows()`, `std_rows()` | one result per row; the same names ending in `_cols` give one per column |
-| `all_finite()` | `False` if anything is NaN or infinite |
-| `row(i)`, `col(j)`, `set_row(i, v)`, `set_col(j, v)` | a view of a row; a copy of a column; overwrite one |
-| `block(i, j, h, w)`, `set_block(i, j, B)` | copy or overwrite an `h` by `w` rectangle |
-| `inserted_row(i, r)`, `appended_row(r)`, `erased_row(i)` | a new matrix with one row more or less |
-| `inserted_col(j, c)`, `appended_col(c)`, `erased_col(j)` | the same for columns |
-| `Matrix.zeros`, `ones`, `full`, `identity`, `diag`, `random` | ready-made matrices |
-| `Matrix.dtype`, `Matrix.default_tolerance()` | `"float64"`; the tolerance `allclose` uses by default |
+| Python | C++ | Numbers |
+|---|---|---|
+| `yt.Vec`, also `yt.Vecd` | `Vec<double>` | 64-bit, about 16 digits |
+| `yt.Vecf` | `Vec<float>` | 32-bit, about 7 digits, half the memory |
+| `yt.Matrix`, also `yt.Matrixd` | `Matrix<double>` | 64-bit |
+| `yt.Matrixf` | `Matrix<float>` | 32-bit |
+| `yt.VecView`, `yt.VecViewf` | `VecView<T>` | a window onto one of the above |
+| `yt.Mask` | `Mask` | `True` or `False` |
 
-**Functions**
+The 64-bit and 32-bit types never mix: `yt.Vec([1]) + yt.Vecf([1])` raises `TypeError`, and a `Matrix` only works with a `Vec`. Convert a vector with `v.astype("float32")`; there is no `astype` for matrices yet. Every reference page describes the 64-bit types; the 32-bit ones have the same methods.
 
-| Function | Result |
-|---|---|
-| `yt.hadamard(x, y)` | element-wise product (two vectors or two matrices) |
-| `yt.cross(x, y)` | cross product (size 3 only) |
-| `yt.angle(x, y)` | angle between two vectors, in radians |
-| `yt.project(v, onto)` | projection of `v` onto the direction of `onto` |
-| `yt.add_to_rows(A, v)`, `yt.subtract_from_rows(A, v)` | add or subtract `v` to every row of `A`, in place |
-| `yt.centre_columns(A)` | make every column of `A` average 0, in place; returns the column means |
-| `yt.allclose(x, y, rtol=..., atol=...)` | `True` if every pair of elements is close enough (vectors or matrices) |
-| `yt.approx_equal(a, b, rtol=..., atol=...)` | the same test for two plain numbers |
-| `yt.distance`, `yt.distance1`, `yt.distance_inf` | distance between two vectors, in each norm |
-| `yt.cosine_similarity(u, v)` | cosine of the angle between two vectors |
-| `yt.lincomb(alpha, u, beta, v)`, `yt.lerp(u, v, t)` | `alpha * u + beta * v`; the point a fraction `t` of the way from `u` to `v` |
+## Rules that hold everywhere
 
-**Products**
+- **Operators and functions return a new object.** Methods that change the object return `None`: `v.sort()`, `v.fill(0)`, `A.scale(2)`. `A.apply(f)` is the exception: it changes `A` and returns it.
+- **Negative indices count from the end**, as in lists. They are refused by `block`, `set_block`, `view`, `hsplit`, `vsplit` and `unit`, which raise `TypeError`.
+- **Nothing resizes in place.** `v.appended(4)` returns a new vector, and `v` is unchanged. The reason is that a NumPy array may be sharing the memory of `v`.
+- **Printing rounds** to 15 significant digits (6 for the 32-bit types), so two vectors can look the same and still not be equal.
 
-| Function | Result |
-|---|---|
-| `yt.matvec(A, x)`, `A @ x`; `yt.matmul(A, B)`, `A @ B` | matrix products |
-| `yt.matvec_transposed(A, x)` | `A.T @ x` without building the transpose |
-| `yt.gemv(alpha, A, x, beta, y)` | `y = alpha * A @ x + beta * y`, in place |
-| `yt.matmul_naive(A, B)` | the textbook loop, for comparison |
-| `yt.outer(u, v)`, `yt.gram(A)`, `yt.matrix_power(A, k)` | outer product; `A.T @ A`; `A` multiplied by itself `k` times |
+## What differs from NumPy
 
-**Element by element** (vectors and matrices, unless stated)
+| You write | NumPy | yatricespy |
+|---|---|---|
+| `x == y` | one answer per element | **one** `bool`; use `yt.equal(x, y)` for a `Mask` |
+| `if x > 2:` | an error when there are several elements | **always true** unless the mask is empty, see below |
+| `v[a:b]`, `A[a:b, c:d]` | a view | a **copy** |
+| `A[[0, 2]]` | rows 0 and 2 | `TypeError`: lists are not matrix indices |
+| `A + v` | adds `v` to every row | `TypeError`; use `yt.add_to_rows(A, v)` (in place) |
+| `v + [1, 2, 3]` | works | `TypeError`; write `v + yt.Vec([1, 2, 3])` |
+| `v.variance()` | `np.var` divides by $n$ | divides by $n - 1$; pass `sample=False` for NumPy's answer |
+| `yt.round(v)` | 0.5 gives 0 (nearest even) | 0.5 gives 1 (away from zero) |
+| `A.sum_rows()` | `A.sum(axis=1)` | one sum per row |
+| `A.size()`, `v.size()` | `A.size`, no brackets | a method, with brackets |
 
-| Function | Result |
-|---|---|
-| `yt.abs`, `sqrt`, `exp`, `log`, `square`, `pow`, `clip`, `sign` | the usual maths |
-| `yt.sin`, `cos`, `tan` (vectors only), `tanh`, `floor`, `ceil`, `round` | the same; `round` sends halves away from zero |
-| `yt.sigmoid`, `relu` | activation functions |
-| `yt.divide`, `maximum`, `minimum` | on two objects of the same shape |
-| `yt.floor_divide`, `mod` | `//` and `%`, vectors only |
-| `yt.less`, `less_equal`, `greater`, `greater_equal`, `equal`, `not_equal`, `isnan`, `isfinite` | a `Mask` |
-| `yt.where(mask, a, b)`, `yt.select(x, mask)` | `a` where the mask is true and `b` elsewhere; the chosen elements |
+**The `if` trap.** Python asks a `Mask` for its length to decide whether it is "true", so any non-empty mask counts as true, even one full of `False`. Always say which question you are asking:
 
-**Ordering and searching** (vectors)
+```python
+v = yt.Vec([5, 1, 4])
+print(bool(v > 100))        # True
+print((v > 100).any())      # False
+```
 
-| Function | Result |
-|---|---|
-| `yt.sort`, `argsort`, `unique`, `median`, `percentile(v, q)` | NaN is sorted last |
-| `yt.cumsum`, `cumprod`, `diff` | running sum, running product, differences between neighbours |
-| `yt.take(v, positions)`, `yt.concat(a, b)` | the elements at these positions; two vectors joined |
-| `yt.find(v, x)`, `yt.count(v, x)` | first position of `x`, or `-1`; how many times it appears |
-| `yt.softmax`, `log_softmax`, `logsumexp` | computed without overflow |
+For the same reason `2 < v < 5` and `(v > 2) and (v < 5)` silently give the wrong mask. Write `(v > 2) & (v < 5)`, brackets included.
 
-**Whole matrices**
-
-| Function | Result |
-|---|---|
-| `yt.hstack([A, B])`, `yt.vstack([A, B])` | matrices side by side, or on top of each other |
-| `yt.hsplit(A, j)`, `yt.vsplit(A, i)` | cut a matrix in two, before column `j` or row `i` |
-| `yt.softmax_rows`, `log_softmax_rows` | the same functions, on each row |
-| `yt.normalise_rows`, `normalise_cols` | give each row or column length 1, in place |
-| `yt.norm_fro`, `norm1`, `norm_inf`, `row_norms`, `col_norms` | matrix norms; the length of each row or column |
-
-**Masks, files and version**
-
-| Name | Result |
-|---|---|
-| `Mask` | `any()`, `all()`, `count()`, `indices()`, `tolist()`, `shape`, `&`, `\|`, `^`, `~` |
-| `yt.save_csv(x, path)`, `yt.load_vec_csv(path)`, `yt.load_matrix_csv(path)` | text files that give back exactly the same numbers; `path` is a string |
-| `yt.version()`, `yt.__version__` | the version of the engine |
+A second difference if you also use the engine from C++: `A * B` is element by element here, and the matrix product there.
 
 ## Errors
 
-Every error from the engine arrives as its own Python class. Each one inherits from `yt.YatricesError` **and** from the matching built-in error, so either style of `except` works:
-
-| Error | Also a | Raised when |
-|---|---|---|
-| `yt.IndexError` | `IndexError` | an index is out of range |
-| `yt.SizeMismatchError` | `ValueError` | two vectors should have the same size but don't |
-| `yt.EmptyVectorError` | `ValueError` | `mean`, `min` or `max` of an empty vector |
-| `yt.WrongSizeError` | `ValueError` | `cross` on vectors that aren't of size 3 |
-| `yt.ZeroVectorError` | `ValueError` | `angle` or `project` with a vector of zeros |
-| `yt.ShapeMismatchError` | `ValueError` | two matrices whose shapes don't fit the operation, or a `reshape` that changes the element count |
-| `yt.NotSquareError` | `ValueError` | `trace` or `transpose_in_place` on a matrix that isn't square |
-| `yt.RaggedRowsError` | `ValueError` | building a matrix from rows of different lengths |
-| `yt.EmptyMatrixError` | `ValueError` | `mean`, `min`, `max` or `max_abs` of an empty matrix |
-| `yt.AllocationSizeError` | `ValueError` | a size far too large to exist |
-| `yt.InvalidArgumentError` | `ValueError` | a value the operation cannot use (a step of 0, a percentile above 100) |
-| `yt.FileError` | `OSError` | a CSV file that can't be opened, read or written |
-| `yt.OutOfMemoryError` | `MemoryError` | the computer ran out of memory |
+Every error from the engine is its own class, which inherits from `yt.YatricesError` and from the matching built-in error, so either style of `except` works. The [full list](docs/numpy_files_errors.md) is in the reference.
 
 ```python
 try:
@@ -332,6 +228,7 @@ lib.yt_vec_free(v)
 ```
 python/
 ├── yatricespy/   the package users import (plus type hints, with a description of every name, for your editor)
+├── docs/         the reference pages
 ├── bindings/     pybind11 code that exposes the engine as _yatricespy
 ├── capi/         optional plain C interface, for C and ctypes (off by default)
 ├── examples/     short scripts showing the library in use
