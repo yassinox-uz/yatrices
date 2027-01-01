@@ -1,4 +1,4 @@
-The features update: the everyday tools that NumPy users expect. `Vec` can be sorted, searched, compared and indexed with masks or lists of positions; `Matrix` can be sliced in Python (`A[:, j]`, `A[a:b, c:d]`), stacked and split (with rows and columns inserted or erased), and has per-row and per-column statistics and element-wise maths. Objects can be pickled, saved to CSV and passed to NumPy with `np.asarray`. The engine gains a thread pool (roadmap E1) and a debug mode that checks every index (E4). Code that worked with 0.0.7 still works, except that a list is no longer accepted as a matrix index (see Fixed).
+The features update: the everyday tools that NumPy users expect. `Vec` can be sorted, searched, compared and indexed with masks or lists of positions; `Matrix` can be sliced in Python (`A[:, j]`, `A[a:b, c:d]`), stacked and split (with rows and columns inserted or erased), and has per-row and per-column statistics and element-wise maths. Objects can be pickled, saved to CSV and passed to NumPy with `np.asarray`. The engine gains a thread pool and a debug mode that checks every index (E4). Code that worked with 0.0.7 still works, except that a list is no longer accepted as a matrix index (see Fixed).
 
 ### Added
 
@@ -8,7 +8,7 @@ The features update: the everyday tools that NumPy users expect. `Vec` can be so
 - `Vec::insert` (one value or a whole vector, also into itself), `Vec::erase` (one position or a range), and element-wise `v *= w`, `v /= w`.
 - `Matrix::block`, `set_block`, `set_row`, `set_col`, `insert_row`, `insert_col`, `append_row`, `append_col`, `erase_row`, `erase_col`.
 - `Matrix::min_rows`, `min_cols`, `max_rows`, `max_cols`, `argmin_rows`, `argmin_cols`, `argmax_rows`, `argmax_cols`, `var_rows`, `var_cols`, `std_rows`, `std_cols`, `argmin`, `argmax` (a (row, column) pair), and `A += k`, `A -= k`.
-- New header `yatrices/matrix_tools.hpp`: `hstack`, `vstack`, `hsplit`, `vsplit`; element-wise `abs`, `sqrt`, `exp`, `log`, `square`, `pow`, `clip`, `sign`, `sigmoid`, `sin`, `cos`, `tanh`, `relu`, `floor`, `ceil`, `round`, `divide`, `maximum`, `minimum`, `A + k`, `k + A`, `A - k`, `k - A`, `k / A` (roadmap E6); `softmax_rows`, `log_softmax_rows`, `normalise_rows`, `normalise_cols`; `norm_fro`, `norm1`, `norm_inf`, `row_norms`, `col_norms`; the comparisons, `isnan`, `isfinite`, `where`, `select` and `assign_where` for matrices.
+- New header `yatrices/matrix_tools.hpp`: `hstack`, `vstack`, `hsplit`, `vsplit`; element-wise `abs`, `sqrt`, `exp`, `log`, `square`, `pow`, `clip`, `sign`, `sigmoid`, `sin`, `cos`, `tanh`, `relu`, `floor`, `ceil`, `round`, `divide`, `maximum`, `minimum`, `A + k`, `k + A`, `A - k`, `k - A`, `k / A`; `softmax_rows`, `log_softmax_rows`, `normalise_rows`, `normalise_cols`; `norm_fro`, `norm1`, `norm_inf`, `row_norms`, `col_norms`; the comparisons, `isnan`, `isfinite`, `where`, `select` and `assign_where` for matrices.
 - New header `yatrices/io.hpp`: `save_csv`, `load_vec_csv`, `load_matrix_csv`, exact round trip; new error `FileError`.
 - New header `yatrices/version.hpp`: `YATRICES_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `YATRICES_VERSION`, and `yatrices::version()`, all taken from the CMake project version.
 - `yatrices/yatrices.hpp` now includes every public header.
@@ -27,7 +27,7 @@ The features update: the everyday tools that NumPy users expect. `Vec` can be so
 - The type stub covers everything above.
 
 **Build and continuous integration**
-- New CMake option `YATRICES_DEBUG` (roadmap E4): `v[i]`, `VecView[i]`, `A(i, j)`, `row_data`, `swap_rows`, `scale_row` and `add_row_multiple` check their indices and throw `IndexError`. Off by default; release builds pay nothing.
+- New CMake option `YATRICES_DEBUG`: `v[i]`, `VecView[i]`, `A(i, j)`, `row_data`, `swap_rows`, `scale_row` and `add_row_multiple` check their indices and throw `IndexError`. Off by default; release builds pay nothing.
 - A new CI job runs the engine tests with `YATRICES_DEBUG=ON`, and the Linux jobs also run `example_features_tour`.
 
 **Examples and tests**
@@ -35,7 +35,7 @@ The features update: the everyday tools that NumPy users expect. `Vec` can be so
 - 273 new C++ checks (791 in total) and `python/tests/test_features.py`, which compares the new functions with NumPy.
 
 ### Changed
-- Threaded calls (`YATRICES_SPEED=THREADS`) use a pool of helper threads started once, instead of new `std::jthread`s on every call (roadmap E1). On a 2-core test machine a threaded `sum` of 100 000 numbers went from 41 to 26 microseconds.
+- Threaded calls (`YATRICES_SPEED=THREADS`) use a pool of helper threads started once, instead of new `std::jthread`s on every call. On a 2-core test machine a threaded `sum` of 100 000 numbers went from 41 to 26 microseconds.
 - `python/README.md` and `cpp/README.md` now cover the public functions of 0.0.7 and 0.0.8, many of which were missing.
 - `release_notes.md` holds the notes of this release (it still held those of 0.0.6).
 - The version number is now 0.0.8 in `CMakeLists.txt`, `pyproject.toml`, `version.hpp` and `_yatricespy.pyi`; the rest reads it from CMake.
@@ -46,7 +46,7 @@ The features update: the everyday tools that NumPy users expect. `Vec` can be so
 - Broken links in `cpp/docs/README.md`, and links to a `docs/` folder that does not exist in the main README and the roadmap.
 
 ### Notes
-- `Vec` `insert` and `erase`, and `Matrix` `insert_row`, `insert_col`, `append_row`, `append_col`, `erase_row` and `erase_col`, exist in C++ only (not in Python 😭). They can move the numbers to new memory whilst a NumPy array or a view still uses the old memory, which crashes Python. They will be bound once that can be detected (roadmap E7). In Python, use `inserted`, `appended`, `erased` and their row and column versions, which build a new object instead.
+- `Vec` `insert` and `erase`, and `Matrix` `insert_row`, `insert_col`, `append_row`, `append_col`, `erase_row` and `erase_col`, exist in C++ only (not in Python 😭). They can move the numbers to new memory whilst a NumPy array or a view still uses the old memory, which crashes Python. They will be bound once that can be detected. In Python, use `inserted`, `appended`, `erased` and their row and column versions, which build a new object instead.
 - `percentile` and `median` use `std::nth_element` rather than a full sort. On 1 000 000 numbers, `median` takes about 10 ms, like `np.median`; sorting first took 116 ms.
 - `round` sends halves away from zero (`0.5` gives `1`), whereas NumPy rounds them to the nearest even number (`0.5` gives `0`).
 - The C interface (`python/capi`) does not have the additions of 0.0.7 and 0.0.8 yet.
