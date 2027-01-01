@@ -869,7 +869,7 @@ void bind_vec_extras(py::module_& m, py::class_<Vec<T>>& cls) {
             }))
 
         // No insert, erase, append_row, ... here: they can move or free the memory that NumPy
-        // arrays and views share with this object (roadmap E7). They exist in C++ only.
+        // arrays and views share with this object. They exist in C++ only.
         // The methods below return a new vector instead, which is always safe.
         .def("inserted", [](const V& v, py::ssize_t i, T value) { return vec_inserted(v, i, &value, 1); },
              py::arg("i"), py::arg("value"))
@@ -1158,7 +1158,7 @@ void bind_matrix_extras(py::module_& m, py::class_<Matrix<T>>& cls) {
         .def("set_col", [](M& A, py::ssize_t j, const V& v) {
             A.set_col(python_axis_index(j, A.cols(), "Matrix.set_col", "column"), v);
         }, py::arg("j"), py::arg("values"))
-        // Changed copies: A itself never moves (roadmap E7 explains why nothing resizes in place).
+        // Changed copies: A itself never moves (nothing resizes in place).
         .def("inserted_row", [](const M& A, py::ssize_t i, py::object row) {
             return row_inserted(A, insert_position(i, A.rows(), "Matrix.inserted_row", "row"), row,
                                 "Matrix.inserted_row");

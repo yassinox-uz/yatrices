@@ -190,4 +190,3 @@ The examples are the best place to start: [`examples/vector_ops.cpp`](examples/v
 ## Further reading
 
 - [docs/notions_0.0.7.md](docs/notions_0.0.7.md): the fixes and optimisations of 0.0.7 and the matrix products, with every C++ notion they use.
-- [ROADMAP.md](../ROADMAP.md): what comes next. A short tutorial per algorithm is planned.

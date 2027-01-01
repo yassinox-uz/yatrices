@@ -83,13 +83,13 @@ The vector type is done, in both languages: `Vec` (double) and `Vecf` (float), w
 
 The `Matrix` type arrived in the C++ engine in 0.0.2 and in Python in 0.0.4: `Matrix` (double) and `Matrixf` (float), with arithmetic, transpose, trace, diagonals, row operations, reductions, cross products and broadcasting, checked by real C++ tests and by Python tests against NumPy. Since 0.0.8, both types also have masks, comparisons and element-wise maths; vectors can be sorted and searched, matrices sliced, stacked and split, and everything can be pickled or saved to CSV. But even the "finished" bits have plenty left to do:
 
-- matrix-vector and matrix-matrix products arrived in 0.0.7 ([what changed and why](cpp/docs/notions_0.0.7.md)), but there are no solvers yet (triangular solves are next, see the roadmap)
+- matrix-vector and matrix-matrix products arrived in 0.0.7 ([what changed and why](cpp/docs/notions_0.0.7.md)), but there are no solvers yet (triangular solves are next)
 - `A[a:b, c:d]` copies its elements: there are no views onto sub-matrices yet, only onto rows
 - Python objects can't be resized in place (`v.inserted(i, x)` and `A.appended_row(row)` return new ones), so that NumPy arrays sharing their memory stay valid
 
 There are no tutorials yet either. The plan is a short one for every algorithm, explaining what it does and why it works, and they'll go in [`cpp/docs/`](cpp/docs/) later on.
 
-What's coming next is listed in [ROADMAP.md](ROADMAP.md), and everything that has changed is in [CHANGELOG.md](CHANGELOG.md).
+Everything that has changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## How it's organised
 

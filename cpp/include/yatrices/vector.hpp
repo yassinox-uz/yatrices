@@ -25,7 +25,7 @@ inline constexpr UninitialisedTag uninitialised{};
 template <typename T>
 concept Scalar = std::same_as<T, float> || std::same_as<T, double>;
 
-// Debug bounds checks (roadmap E4).
+// Debug bounds checks.
 // Build with -DYATRICES_DEBUG (CMake: -DYATRICES_DEBUG=ON) and v[i], VecView[i], A(i, j),
 // row_data, swap_rows, scale_row and add_row_multiple check their indices and throw
 // IndexError. In a normal build the macros expand to nothing, so release code pays nothing.

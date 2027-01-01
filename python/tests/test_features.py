@@ -82,7 +82,7 @@ def test_mask_and_list_indexing():
 
 
 def test_no_resizing_from_python():
-    # Resizing could free memory that a NumPy array or a view still uses (roadmap E7).
+    # Resizing could free memory that a NumPy array or a view still uses.
     for name in ("insert", "erase", "push_back", "resize", "append"):
         assert not hasattr(yt.Vec, name) and not hasattr(yt.Vecf, name)
     for name in ("insert_row", "insert_col", "append_row", "append_col", "erase_row", "erase_col"):

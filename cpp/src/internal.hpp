@@ -149,7 +149,7 @@ inline unsigned thread_parts(std::size_t work) noexcept {
     }
 }
 
-// A small thread pool, started once (roadmap E1).
+// A small thread pool, started once.
 //
 // Before: every threaded call created and joined fresh std::jthreads, which costs tens of
 // microseconds each time. Now the helper threads are created the first time they are needed

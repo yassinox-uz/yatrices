@@ -2,7 +2,7 @@
 
 Header: `yatrices/vec_tools.hpp`, new in 0.0.8. [Back to the index](../../README.md)
 
-Everyday functions on `Vec`. They are plain loops: unlike the operations of [`vector.hpp`](vec.md), they do not go through the [speed methods](../../README.md#choosing-a-speed-method) yet (roadmap E10).
+Everyday functions on `Vec`. They are plain loops: unlike the operations of [`vector.hpp`](vec.md), they do not go through the [speed methods](../../README.md#choosing-a-speed-method) yet.
 
 ## Ordering
 
